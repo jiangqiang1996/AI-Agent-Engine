@@ -1,6 +1,6 @@
 ---
 name: ae-pptx
-description: PowerPoint 演示文稿（.pptx）创建、编辑、读取与视觉验证技能，通过官方 officecli 命令行操作，无需安装 Office；支持幻灯片、形状、图片、图表、表格、动画、过渡、母版等 OOXML 能力，并配套配色设计、布局基准、内容可视化模式、HTML 计算验证流程；支持用 HTML 生成 SVG 矢量图表作配图，并可按需调用文生图模型生成配图。适用于 .pptx 的读取、创建、编辑、分析、格式转换与排版校验。Use when creating, editing, reading, converting or validating PowerPoint .pptx presentations.
+description: 当用户要创建、编辑、读取、转换或校验 PowerPoint（.pptx）演示文稿，做配色设计、版式基准、图表配图、内容可视化，或用 HTML 生成 SVG 配图、按需调用文生图模型生成插图时使用。触发词：PPT、pptx、演示文稿、幻灯片、slide、deck、母版、图表、配图、版式校验、PowerPoint、presentation。Use when creating, editing, reading, converting or validating PowerPoint .pptx presentations.
 license: GPL-3.0-or-later
 compatibility: 需要全局可执行的 officecli 命令（缺失时按步骤 0 全局安装）；随附脚本需 Node.js 20+；HTML 浏览器渲染模式额外需要本机 Chrome/Edge/Chromium（可选）；跨平台（Windows/macOS/Linux）
 metadata:

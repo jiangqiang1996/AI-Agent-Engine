@@ -90,6 +90,25 @@ metadata:
 
 ---
 
+## 3.5 无人值守闭环与交付门槛
+
+开发与测试类技能默认**不把失败推回人工**：失败后按三源归因（环境 / 源码 / 测试资产）直接修复并回归，
+最多 3 轮，未收敛才输出阻塞报告。校验器拦截 `询问用户是否…`、`交人工`、`dispatchTarget=manual`、
+`rootCause=unknown` 这类写法。
+
+共享真源（经 `tools/shared-map.json` 下发，改动后必跑 `npm run sync`）：
+
+| 真源 | 下发到 | 作用 |
+|---|---|---|
+| `tools/shared/triage.mjs` | 单元 / 集成 / 用例级 E2E 的 `scripts/triage.mjs` | 失败分诊：确定性规则 → `env-fix` / `self-fix`；无确定性信号 → 以规格或实现契约为基准继续语义判定 |
+| `tools/shared/gate.mjs` | 前端 / 后端 / 四个测试技能的 `scripts/lib/gate.mjs` | 交付门槛：按 JSON 配置执行命令与证据文件检查，产出 `gate-report.json` |
+| `tools/shared/api-smoke.mjs` | 前端 / 后端 / 集成测试的 `scripts/api-smoke.mjs` | 接口验收：按 JSON 计划发真实请求、断言字段、逆序清理副作用，产出 `api-report.json` |
+
+技能正文必须说明：分诊输入 `TestFailureBundle` 字段契约、分诊输出字段、`gate.json` 的 schema 与落点
+（`ae/<slug>/gate.json` → `ae/<slug>/gate-report.json`）。「完成标准」中的每一条都要能落到某个检查项上。
+
+---
+
 ## 4. 正文结构
 
 正文 ≤500 行（超了会有 WARN）。超长内容拆到 `references/`，SKILL.md 只留主干。
@@ -171,7 +190,8 @@ metadata:
 | 归属推导 | 同样从脚本自身路径推导技能目录名与 slug，不写死技能名 |
 | 自测 | 不接入 `npm test`（只跑 `*.test.mjs`）；在技能文档里写明自测命令与退出码语义 |
 
-> 现存先例：`ae-qwen3-tts`（语音合成，依赖 qwen-tts / torch）。
+> 现存先例：`ae-qwen3-tts`（语音合成，依赖 qwen-tts / torch）；
+> 以及单元测试 / 集成测试技能内随包的后端真实测试引擎（`scripts/*.py`，仅标准库，见 `tools/shared/realtest/`）。
 
 ---
 

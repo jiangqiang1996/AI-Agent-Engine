@@ -22,16 +22,16 @@
 
 ## 步骤 2a：直接使用 Token
 
-用户手动提供 token 值和自定义请求头，生成 `withToken` 片段：
+项目/环境变量已提供 token 值（`TEST_TOKEN` 等）时，生成 `withToken` 片段：
 
 ```js
-const TOKEN = '<用户提供的token>';
+const TOKEN = process.env.TEST_TOKEN;
 function withToken(extra = {}) {
   return { ...HEADERS, Authorization: `Bearer ${TOKEN}`, ...extra };
 }
 ```
 
-**注意**：直接提供 Token 模式无法自动刷新。若流程测试预计执行时间超过 token 有效期，应向用户提示建议改用 `login` 模式。
+**注意**：直接使用 Token 模式无法自动刷新。若流程执行时间可能超过 token 有效期，改用 `login` 模式并在 `plan.json` 记录该决策。
 
 ## 步骤 2b：编写登录脚本
 
@@ -43,21 +43,20 @@ function withToken(extra = {}) {
 
 ### 2b-2：搜索结果处理
 
-- **搜索到** → 展示搜索结果，要求用户确认：
-  - 登录接口地址
+- **搜索到** → 直接从实现代码采集并写入 `ae/integration-test/plan.json` 的 `auth` 段，作为假设清单交付：
+  - 登录接口地址（路由注册处）
   - 请求方法（默认 POST）
-  - 请求参数结构
-  - 响应中 token 的提取路径
-- **搜索不到** → 询问用户提供登录接口信息（URL、请求方法、参数结构、响应 token 路径）
+  - 请求参数结构（DTO / 参数校验装饰器）
+  - 响应中 token 的提取路径（响应包装结构 / 类型定义）
+- **搜索不到** → 依次回退：接口文档（OpenAPI / README）→ 既有测试脚本中的登录调用 → 前端登录请求实现；全部缺失时把认证场景标记为阻塞项并写明缺失信息，不用假 token 伪造通过
 
 ### 2b-3：生成登录片段
 
 ```js
-// 凭据占位符：生成脚本时必须替换为用户提供的实际值
-// （或改为从环境变量读取，例如 process.env.TEST_USERNAME / process.env.TEST_PASSWORD）
+// 凭据一律从环境变量读取，不落脚本、不进日志
 const CREDENTIALS = {
-  username: '<用户提供的用户名>',
-  password: '<用户提供的密码>',
+  username: process.env.TEST_USERNAME,
+  password: process.env.TEST_PASSWORD,
 };
 
 let currentToken = null;
@@ -65,7 +64,7 @@ let currentToken = null;
 async function login(username = CREDENTIALS.username, password = CREDENTIALS.password) {
   const { status, data } = await postJson('<登录路径>', { username, password });
   if (status !== 200) throw new Error(`登录失败: ${status}`);
-  const token = <按确认的token路径提取>;
+  const token = <按采集的token路径提取>;
   if (!token) throw new Error('响应中未找到 token');
   currentToken = token;
   console.log('登录成功, token 已获取 (长度: ' + String(token).length + ')');
@@ -77,18 +76,18 @@ function withToken(extra = {}) {
 }
 ```
 
-**必须由用户提供的值**（生成脚本前逐项向用户确认并填入）：
+**必须确定的四项取值**（按 2b-1 / 2b-2 自主采集，采集结果写入 `plan.json` 的 `auth` 段；凭据本体只从环境变量读取）：
 
-| 占位 | 含义 |
-|------|------|
-| `CREDENTIALS.username` | 登录用户名 |
-| `CREDENTIALS.password` | 登录密码 |
-| `<登录路径>` | 登录接口地址 |
-| `<按确认的token路径提取>` | 响应中 token 的提取表达式 |
+| 占位 | 含义 | 来源 |
+|------|------|------|
+| `CREDENTIALS.username` | 登录用户名 | 环境变量（如 `TEST_USERNAME`） |
+| `CREDENTIALS.password` | 登录密码 | 环境变量（如 `TEST_PASSWORD`） |
+| `<登录路径>` | 登录接口地址 | 路由注册 / 接口文档 |
+| `<按采集的token路径提取>` | 响应中 token 的提取表达式 | 响应包装结构 / 类型定义 |
 
 片段自包含：除 `HEADERS` 与 `postJson` 外不依赖任何外部变量；多认证角色时，每个角色使用各自的 `CREDENTIALS` 常量与 token 变量，互不干扰。
 
-token 提取路径默认尝试顺序：`data.token` → `data.data.token` → `data.access_token`，用户确认时可覆盖。
+token 提取路径默认尝试顺序：`data.token` → `data.data.token` → `data.access_token`；项目响应包装结构可读时以其为准，并在 `plan.json` 记录实际取值。
 
 ### 2b-4：401 三路分流
 
@@ -128,8 +127,7 @@ function classify401(body) {
   // 数值 code 优先（如 Spring Security: { code: 401, message: "Unauthorized" }）
   const code = body.code || body.status || body.errorCode || body.errCode;
   if (typeof code === 'number') {
-    // 注意：以下 code 列表是通用示例约定，各项目自定义；
-    // 生成前必须与用户确认目标 API 的实际 code 含义后再调整
+    // 采集来源：错误码枚举 / 常量定义 / 接口文档；采集不到才用下列通用约定并写进假设清单
     if (code === 40101) return 'token_expired';
     if (code === 40102) return 'account_disabled';
     if (code === 40103) return 'permission_denied';
@@ -154,12 +152,12 @@ function classify401(body) {
 }
 ```
 
-**注意**：`classify401` 为最佳努力（best-effort）分类，依赖响应体中的关键词和数值 code 匹配。不同框架的 401 响应格式差异较大，`unknown` 分类时不会自动重登录，交用户判断。上面的数值 code（40101/40102/40103）只是通用示例约定，**生成前必须与用户确认目标 API 的实际 code 含义**后再落地到脚本。
+**注意**：`classify401` 为最佳努力（best-effort）分类，依赖响应体中的关键词和数值 code 匹配。不同框架的 401 响应格式差异较大，`unknown` 分类时不会自动重登录，按阻塞/异常路径记录并继续其余用例。上面的数值 code（40101/40102/40103）只是通用约定，**优先从项目错误码枚举采集真实含义**，采集不到才按约定落地并写进假设清单。
 
 **三路分流逻辑**：
 - **token_expired** → 自动重登录并重试（最多 1 次）
-- **account_disabled** → 不自动修复，报告交用户处理
-- **permission_denied / unknown** → 不自动修复，报告交用户处理
+- **account_disabled** → 不自动重登录，作为失败用例记录并附原因
+- **permission_denied / unknown** → 不自动重登录，按断言失败处理并附原因（属于被授权访问的用例才算失败）
 
 所有请求方法（getRequest/postJson/putJson/patchJson/deleteRequest）内部使用 `fetchWithAuthRetry` 替代原生 `fetch`。
 
@@ -204,6 +202,9 @@ async function fetchWithAuthRetry(url, options, retryOn401 = true) {
 ## 步骤 2c：Basic Auth
 
 ```js
+const BASIC_USER = process.env.TEST_USERNAME;
+const BASIC_PASSWORD = process.env.TEST_PASSWORD;
+
 function withBasicAuth(username, password, extra = {}) {
   const encoded = Buffer.from(`${username}:${password}`).toString('base64');
   return { ...HEADERS, Authorization: `Basic ${encoded}`, ...extra };
@@ -214,11 +215,11 @@ Basic Auth 无过期问题，无需重登录逻辑。
 
 ## 步骤 2d：其他认证方式
 
-询问用户具体认证方式和参数，按需生成对应的请求头注入代码。常见场景：
+从项目真源采集具体认证方式和参数（鉴权中间件读取的 header、既有请求封装、接口文档），按需生成对应的请求头注入代码。常见场景：
 
-- **API Key**：`{ 'X-API-Key': '<key>' }`
+- **API Key**：`{ 'X-API-Key': process.env.TEST_API_KEY }`
 - **OAuth2 Bearer**：与 Token 方式相同
-- **自定义 Header**：按用户指定的 header 名和值注入
+- **自定义 Header**：按项目鉴权中间件实际读取的 header 名和值注入
 
 对于 OAuth2 PKCE、mTLS、AWS SigV4 等企业认证，不内置支持，提示用户通过 auth plugin 扩展。
 
@@ -289,13 +290,13 @@ function redactHeaders(headers = {}) {
 
 ## 约束
 
-- 搜索到登录接口后必须要求用户确认，不可静默采用
-- 生成的代码片段必须可独立嵌入脚本骨架，不依赖外部变量（除 `HEADERS` 和 `postJson`）；登录片段的凭据通过 `CREDENTIALS` 常量声明，由用户提供的值填充
+- 搜索到登录接口后直接从实现代码采集，采集结果写入 `plan.json` 的 `auth` 段作为假设清单，不静默猜测
+- 生成的代码片段必须可独立嵌入脚本骨架，不依赖外部变量（除 `HEADERS` 和 `postJson`）；登录片段的凭据通过环境变量读取
 - `login` 模式必须生成 `fetchWithAuthRetry` 并在所有请求方法中使用，确保 401 走三路分流
 - `token` 模式无法自动刷新，必须在脚本中生成过期风险提示
 - 多认证角色时，每个角色独立的 token 变量和 withXxxToken 函数，互不干扰
-- 401 三路分流：token_expired→重登录，account_disabled→报告，其他→报告
+- 401 三路分流：token_expired→重登录，account_disabled→记录失败，其他→记录失败
 - 并发 401 只触发一次 token 刷新，防止认证风暴
 - fetchWithAuthRetry 内部调用 applyAuthPlugins 接入 auth plugin 扩展点
-- 401 数值 code 与分类的映射是项目约定：生成 `classify401` 前必须与用户确认目标 API 的实际 code 含义
+- 401 数值 code 与分类的映射是项目约定：优先从错误码枚举采集，采集不到才降级为关键词匹配并写进假设清单
 - token / 凭据不得打印到日志或写入报告、产物：响应体与请求头输出前必须经 `redactSecrets` / `redactHeaders` 处理

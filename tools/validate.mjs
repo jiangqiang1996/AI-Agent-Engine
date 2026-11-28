@@ -63,6 +63,11 @@ const AE_DIR_OWNER = {
   'e2e-suite': 'ae-e2e-suite',
   grill: 'ae-grill',
   'qwen3-tts': 'ae-qwen3-tts',
+  spec: 'ae-spec',
+  design: 'ae-design',
+  review: 'ae-review',
+  deploy: 'ae-deploy',
+  'db-migration': 'ae-db-migration',
 }
 
 /**
@@ -81,6 +86,24 @@ const GENERIC_DIR_NAMES = new Set([
 
 /** 本合集的技能目录名必须统一使用 ae- 前缀（命名空间隔离，避免与他人技能撞名） */
 const SKILL_NAME_PREFIX = 'ae-'
+
+/**
+ * 「无人值守闭环」硬约束：测试与开发技能不得把失败推回人工。
+ *
+ * 只拦"停止流程等人工拍板"的写法；`人工维护`（overlay 层）这类正当描述不受影响。
+ */
+const UNATTENDED_FORBIDDEN = [
+  { pattern: /是否自动诊断修复/, message: '把自动修复降级成询问用户，应改为直接分诊→修复→回归' },
+  { pattern: /询问用户是否/, message: '把决策推回用户，应改为自主判定并在报告里写明依据' },
+  { pattern: /交人工|交由人工|人工判断根因|丢给人/, message: '把失败推回人工，应给出可自动执行的分派目标（env-fix / self-fix / production / spec-drift）' },
+  { pattern: /dispatchTarget\s*(?:===|==|=|为|:)\s*[`'"]?manual/, message: '手动分派目标已移除，应改为 env-fix / self-fix / production / spec-drift' },
+  { pattern: /rootCause\s*(?:===|==|=|为|:)\s*[`'"]?unknown/, message: 'unknown 根因已移除，无规格时以实现契约为基线继续语义诊断' },
+]
+
+/** 要求「可交付」落到可执行门槛的技能：附带 gate.mjs 就必须在正文里说明用法与产物 */
+const GATE_SCRIPT = 'scripts/lib/gate.mjs'
+const TRIAGE_SCRIPT = 'scripts/triage.mjs'
+const API_SMOKE_SCRIPT = 'scripts/api-smoke.mjs'
 
 /** 宿主专属 / 已废弃的写法 */
 const FORBIDDEN_PATTERNS = [
@@ -577,6 +600,36 @@ function validateSkill(skillDir, skillName, allSkillNames = []) {
     const reversed = /officecli\s+\S*\.(?:pptx|docx|xlsx)\s+(?:create|add|set|get|remove|move|swap|view|batch|dump|validate|query|raw-set|raw|add-part|open|close|save|watch|unwatch|refresh|merge|import)\b/i
     if (reversed.test(text)) {
       errors.push(`officecli 调用把文件写在命令前面：官方语法是 \`officecli <command> <file>\`（${label}）`)
+    }
+  }
+
+  /* --- 无人值守闭环（开发与测试技能） --- */
+  // 脚本既然随包带了 triage / gate，正文就必须说明用法与产物；
+  // 同时禁止"把失败推回人工"的写法——那等于交付标准无法自动达成。
+  if (existsSync(join(skillDir, TRIAGE_SCRIPT))) {
+    if (!body.includes('scripts/triage.mjs')) {
+      errors.push('随包附带 scripts/triage.mjs，但正文未说明分诊用法')
+    }
+    if (!/TestFailureBundle/.test(body)) {
+      errors.push('随包附带 scripts/triage.mjs，但正文未给出 TestFailureBundle 输入契约')
+    }
+  }
+  if (existsSync(join(skillDir, GATE_SCRIPT))) {
+    if (!body.includes(GATE_SCRIPT)) {
+      errors.push('随包附带 scripts/lib/gate.mjs，但正文未说明交付门槛用法')
+    }
+    if (!/ae\/<|gate\.json/.test(body) && !body.includes(skillName.replace(/^ae-/, ''))) {
+      errors.push('随包附带 scripts/lib/gate.mjs，但正文未说明 gate.json 落点')
+    }
+  }
+  if (existsSync(join(skillDir, API_SMOKE_SCRIPT)) && !body.includes(API_SMOKE_SCRIPT)) {
+    errors.push('随包附带 scripts/api-smoke.mjs，但正文未说明接口验收用法')
+  }
+  for (const { label, text } of forbiddenTargets) {
+    for (const { pattern, message } of UNATTENDED_FORBIDDEN) {
+      if (pattern.test(text)) {
+        errors.push(`${message}（${label}）`)
+      }
     }
   }
 

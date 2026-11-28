@@ -96,7 +96,7 @@ expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02 } },
 use: { launchOptions: { args: ['--force-device-scale-factor=1', '--font-render-hinting=none'] } },  // Chromium 专属标志；firefox/webkit 项目勿带入
 ```
 
-动效先定住：`await expect(page).toHaveScreenshot('首屏.png', { animations: 'disabled' })`（CSS 动画/过渡收敛到终态再截图），或应用侧全局关动画；基线更新 `--update-snapshots` 只在用户确认 UI 变更符合预期后执行；跨机器跑先对齐系统字体，否则基线必漂。
+动效先定住：`await expect(page).toHaveScreenshot('首屏.png', { animations: 'disabled' })`（CSS 动画/过渡收敛到终态再截图），或应用侧全局关动画；基线更新 `--update-snapshots` 只在确认 UI 变更符合预期（需求/设计已明确变更）后执行；跨机器跑先对齐系统字体，否则基线必漂。
 
 ## 多环境切换
 

@@ -265,6 +265,15 @@ ae/logs/<skill-slug>/       # 日志
 | `npm run check` | `sync --check` + `validate` + `test`（**提交前必跑**） |
 | `npm run doctor` | 全量自检 + 外部工具探测（仅提示，不阻断） |
 
+> **交付门槛是技能的通用契约**：前端 / 后端 / 单元测试 / 集成测试 / 用例级 E2E / 工程级 E2E 六个技能都随包附带
+> `scripts/lib/gate.mjs`（真源 `tools/shared/gate.mjs`，经 `shared-map.json` 分发），用同一份 JSON 配置把
+> 「静态检查 → 分层测试 → 证据文件」变成可执行判定。技能文档里凡是写「完成标准」的地方，都必须能落到
+> `gate-report.json` 的某个检查项上，否则视为未闭环。
+>
+> **无人值守契约**：这六个技能默认不询问用户"是否自动修复"，失败后直接分诊 → 修复 → 回归；
+> 只有「项目内无法推断的运行时输入」且「后果不可逆」时，才允许提一个最小问题并给出默认兜底。
+> 校验器对 `询问用户是否自动诊断修复`、`交人工`、`dispatchTarget=manual` 这类"把失败推回给人"的写法报错。
+
 ---
 
 ## 五、新增 / 删除技能时的同步清单
@@ -288,30 +297,40 @@ ae/logs/<skill-slug>/       # 日志
 
 | 分组 | 技能 |
 |---|---|
-| 需求与设计 | `ae-grill` |
-| 实施与交付 | `ae-frontend` `ae-backend` |
+| 需求与设计 | `ae-grill` `ae-spec` `ae-design` |
+| 实施与交付 | `ae-frontend` `ae-backend` `ae-db-migration` `ae-review` |
 | 测试 | `ae-unit-test` `ae-integration-test` `ae-e2e-test` `ae-e2e-suite` |
 | 文档 | `ae-pptx` |
 | 音频与多媒体 | `ae-qwen3-tts` |
-| 运维 | `ae-linux-remote-ops` |
+| 运维 | `ae-release` `ae-linux-remote-ops` |
 
 > 分组名与各技能 frontmatter 的 `metadata.ae-group` 一致，新增技能时两处同步。
 > `ae-e2e-test` 面向**用例级**（写/跑单个 spec）；`ae-e2e-suite` 面向**工程级**（分层、基建、完整套件、覆盖率、CI）。
-> `ae-qwen3-tts` 是**唯一使用 Python 脚本**的技能，脚本规则见 §3.8。
+> `ae-spec` 产出**可像 Figma 一样实时拖拽编辑、实时保存、可直接批注**的单文件 HTML 需求规格页（支持 `npm run dev` 式编辑服务与纯静态导出）。
+> `ae-unit-test` 与 `ae-integration-test` 内置 Spring Boot 官方测试方案与项目画像（profile）引擎；
+> 集成测试的数据供给优先官方（Testcontainers / Docker Compose），无 Docker 时走 `external-env` 连外部真实测试环境。
+> `ae-qwen3-tts` 与后端测试引擎（单元/集成测试技能内的 `scripts/*.py`）使用 Python 脚本，脚本规则见 §3.8。
+> 前端 / 后端 / 单元测试 / 集成测试 / 用例级 E2E / 工程级 E2E 六个技能共用 `tools/shared/triage.mjs`（失败分诊）
+> 与 `tools/shared/gate.mjs`（交付门槛），经 `shared-map.json` 下发到各自 `scripts/`；改动共享真源后必跑 `npm run sync`。
 
 各技能的作用边界：
 
 | 技能 | 作用 | 边界 |
 |---|---|---|
 | `ae-grill` | 逐层追问方案决策，一问一答推进共识 | 只追问，不成文、不编码 |
-| `ae-frontend` | 前端页面/组件实现与缺陷修复（`mode=dev` / `mode=fix`） | 不碰后端与测试代码 |
-| `ae-backend` | 后端接口、数据层、业务逻辑与中间件实现与修复 | 不碰前端与测试代码 |
-| `ae-unit-test` | 单元测试生成、执行、覆盖率与失败分诊 | 默认只测后端；不修产品代码（分诊判定为生产缺陷时除外） |
-| `ae-integration-test` | 业务流程编排的集成测试：认证、接口边界、数据清理 | 非 HTTP 协议、性能压测不在范围内 |
-| `ae-e2e-test` | 用例级浏览器 E2E：执行或生成 Playwright 脚本并取证 | 不搭工程级基建 |
-| `ae-e2e-suite` | 工程级 E2E 体系：分层判定、基建、套件、覆盖率、CI | 单个 spec 的回归验证用 `ae-e2e-test` |
+| `ae-spec` | 把需求/追问结论变成可在浏览器实时拖拽编辑、实时保存、可批注的单文件 HTML 需求规格页，并导出纯静态 HTML 与批注规则 | 不写实现代码、不做架构设计；只产出与迭代需求规格页 |
+| `ae-design` | 架构与系统设计：模块划分、依赖方向、接口契约、数据模型、非功能设计、ADR | 不写业务实现代码、不写测试；只产出设计文档与决策记录 |
+| `ae-frontend` | 前端页面/组件实现与缺陷修复（`mode=dev` / `mode=fix`），含无人值守闭环与交付门槛 | 不碰后端与项目测试代码；项目无测试资产时可自建 `ae/frontend/verify/` 验收脚本 |
+| `ae-backend` | 后端接口、数据层、业务逻辑与中间件实现与修复，含无人值守闭环与交付门槛 | 不碰前端与项目测试代码；项目无测试资产时用 `scripts/api-smoke.mjs` 做接口验收 |
+| `ae-db-migration` | 表结构设计、迁移脚本（Liquibase/Flyway/SQL）、数据回填与订正、兼容与回滚、多引擎差异 | 只做数据库结构与数据变更；不写业务代码；默认只对本地/测试库写，生产只读 |
+| `ae-review` | 对工作区变更/指定 diff 做正确性、契约、安全、规范、测试充分性审查，产出分级发现与修复点 | 只审查与给结论，不直接改代码；不改测试去迎合实现 |
+| `ae-unit-test` | 单元测试生成、执行、覆盖率门禁与失败闭环；内置 Spring Boot 官方单元方案与项目画像引擎 | 默认只测后端、不连真库；只在分诊判定为 `production` 时改产品代码 |
+| `ae-integration-test` | 业务流程编排的集成测试（认证、接口边界、数据清理）；内置 Spring Boot 真库集成（Testcontainers/Docker Compose/外部测试环境） | 非 HTTP 协议、性能压测不在范围内 |
+| `ae-e2e-test` | 用例级浏览器 E2E：执行或生成 Playwright 脚本、取证、失败闭环 | 不搭工程级基建 |
+| `ae-e2e-suite` | 工程级 E2E 体系：分层判定、基建、套件、覆盖率、CI、三源判定与修复回归 | 单个 spec 的回归验证用 `ae-e2e-test` |
+| `ae-release` | 构建与制品、容器化、CI/CD 流水线、滚动/蓝绿/金丝雀发布、失败回滚 | 生产环境默认只读；写操作/迁移需目标环境确认与回滚方案 |
 | `ae-pptx` | `.pptx` 创建、编辑、读取、排版校验与配图生成 | 只处理 `.pptx`；不产出大纲 |
-| `ae-qwen3-tts` | 文字转语音：预置音色、音色设计、语音克隆、批量与复现 | 不做语音识别与音频后期 |
+| `ae-qwen3-tts` | 文字转语音：默认 1.7B，预置音色与情感风格控制、音色设计、语音克隆、批量与复现、可选 int8/int4 量化；0.6B 为轻量档 | 不做语音识别与音频后期 |
 | `ae-linux-remote-ops` | SSH 远程执行命令、SFTP 传文件、状态与日志查看 | 只走 SSH 文本通道；不碰图形界面 |
 
 ---

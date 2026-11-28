@@ -22,7 +22,12 @@ def write_run_record(payload: dict, cwd: str | Path | None = None) -> Path | Non
     try:
         directory = run_record_dir(cwd)
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / f"{_timestamp()}.json"
+        base = _timestamp()
+        path = directory / f"{base}.json"
+        index = 1
+        while path.exists():  # 同一秒内多次生成不能互相覆盖
+            path = directory / f"{base}-{index}.json"
+            index += 1
         path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2, default=str),
             encoding="utf-8",

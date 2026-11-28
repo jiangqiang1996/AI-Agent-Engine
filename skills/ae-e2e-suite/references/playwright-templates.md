@@ -55,7 +55,7 @@ test.describe('xxx 回归（串行）', () => {
 })
 ```
 
-`<应用入口>`：可启动入口（构建产物 JS / 可执行文件，或源码直起入口，具体路径向用户确认）；构建产物入口改过主进程代码先重构建，源码直起跳过。截图跨会话比对漂移时，给 launch 参数追加 `'--force-device-scale-factor=1'` 钉死缩放。
+`<应用入口>`：可启动入口（构建产物 JS / 可执行文件，或源码直起入口），具体路径按项目真源自动定位（构建产物目录 / package.json scripts），定位结果写入交付报告的假设清单；构建产物入口改过主进程代码先重构建，源码直起跳过。截图跨会话比对漂移时，给 launch 参数追加 `'--force-device-scale-factor=1'` 钉死缩放。
 
 ## web 目标
 
@@ -115,7 +115,7 @@ export default defineConfig({
   outputDir: 'test-results',
   preserveOutput: 'failures-only',
   use: {
-    baseURL: '<服务地址>',  // 各项目实际地址，向用户确认
+    baseURL: '<服务地址>',  // 各项目实际地址，取自配置或环境变量，缺省自起服务
     headless: process.env.E2E_HEADLESS === '1',  // 新建配置缺省：默认有头，E2E_HEADLESS=1 切无头；已有项目沿用其既有开关不强改；单次强制有头用 --headed（无头方向无 CLI 标志，--headed=false 报 unknown option）
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
@@ -143,7 +143,7 @@ export default defineConfig({
   blob-report/               # CI 分片产物，gitignore；合并产物同理
   coverage/                  # 覆盖率统一根（需要时），gitignore
   # 公共代码经相对导入引用（例：`import { test } from '../helpers/test'`），spec 内禁止重复拷贝同一辅助函数。
-  # 产物禁止散落项目根与业务目录；存量项目已有根级 test-results/ 时列出现状，经用户确认再归并。
+  # 产物禁止散落项目根与业务目录；存量项目已有根级 test-results/ 时列出现状并直接归并，迁移清单写入交付报告。
 ```
 
 ```gitignore

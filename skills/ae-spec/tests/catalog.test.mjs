@@ -1,0 +1,230 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { loadCatalog } from '../scripts/spec-model.mjs'
+
+const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
+const CATALOG_DIR = join(SKILL_DIR, 'assets', 'catalog')
+
+/** 读取目录模块原始源码里的 id */
+function declaredId(file) {
+  const text = readFileSync(join(CATALOG_DIR, file), 'utf8')
+  const match = text.match(/id:\s*['"]([^'"]+)['"]/)
+  return match ? match[1] : null
+}
+
+const catalogFiles = readdirSync(CATALOG_DIR).filter((f) => f.endsWith('.js') && !f.startsWith('_')).sort()
+
+test('目录 id 命名统一：全部 kebab-case，且与文件名同源', () => {
+  const bad = []
+  for (const file of catalogFiles) {
+    const id = declaredId(file)
+    if (!id) {
+      bad.push(`${file} 没有声明 id`)
+      continue
+    }
+    // 约定：id 全小写 kebab-case
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) bad.push(`${file} 的 id="${id}" 不是 kebab-case`)
+    // 约定：id 是「可选前缀 + 文件名」，文件名是 id 去掉层级前缀后的部分
+    const base = file.replace(/\.js$/, '')
+    const allowed = [base, `comp-${base}`, `screen-${base}`]
+    if (!allowed.includes(id)) bad.push(`${file} 的 id="${id}" 与文件名不同源`)
+  }
+  assert.deepEqual(bad, [], `目录命名不一致：\n${bad.join('\n')}`)
+})
+
+test('所有 id 全局唯一', () => {
+  const seen = new Map()
+  for (const file of catalogFiles) {
+    const id = declaredId(file)
+    if (!id) continue
+    assert.equal(seen.has(id), false, `id 重复："${id}" 同时出现在 ${seen.get(id)} 与 ${file}`)
+    seen.set(id, file)
+  }
+})
+
+test('图表图例不与标题叠字：有标题时图例下移，条目多时换行', async () => {
+  const { legend } = await import(pathToFileURL(join(CATALOG_DIR, '_helpers.js')).href)
+  const pal = ['#000']
+  const single = legend(['访问量'], 400, 30, pal)
+  assert.match(single, /<rect[^>]*y="22"/, '图例应下移到标题下方')
+  assert.match(single, /<text[^>]*y="31"/)
+
+  const many = legend(Array.from({ length: 10 }, (_, i) => `系列${i}`), 300, 30, pal)
+  const ys = [...many.matchAll(/<rect[^>]*y="(\d+)"/g)].map((m) => Number(m[1]))
+  assert.ok(new Set(ys).size >= 2, '条目过多时应换行而不是溢出画布左侧')
+  assert.ok(Math.min(...ys) >= 0, '换行后不得出现负坐标')
+})
+
+test('图表组件把图例放在标题下方（避免标题与图例重叠）', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-legend') })
+  const cases = [
+    ['chart-pie', null],
+    ['chart-donut', null],
+    ['chart-line', {
+      categories: ['一月', '二月'],
+      series: [{ name: '访问量', values: [10, 20] }, { name: '登录用户', values: [5, 8] }],
+    }],
+    ['chart-bar', {
+      categories: ['一月', '二月'],
+      series: [{ name: '销量', values: [10, 20] }, { name: '退货', values: [1, 2] }],
+    }],
+  ]
+  for (const [id, data] of cases) {
+    const entry = catalog.entries.get(id)
+    assert.ok(entry, `缺少 ${id}`)
+    const props = { ...entry.defaultProps, title: '一个足够长的图表标题' }
+    if (data) props.data = data
+    const html = entry.render(props, { width: 420, height: 260, theme: 'light' })
+    assert.match(html, /<rect[^>]*y="2[0-9]"/, `${id} 的图例应与标题错开`)
+  }
+})
+
+test('每个目录条目都有完整的元数据与可用的 propSchema', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog') })
+  assert.deepEqual(catalog.errors, [])
+
+  for (const entry of catalog.entries.values()) {
+    assert.ok(entry.name && entry.name.trim(), `${entry.id} 缺少 name`)
+    assert.ok(['chart', 'component'].includes(entry.kind), `${entry.id} 的 kind 非法`)
+    assert.ok(entry.group && entry.group.trim(), `${entry.id} 缺少 group`)
+    assert.ok(entry.size && entry.size.w > 0 && entry.size.h > 0, `${entry.id} 的 size 非法`)
+    assert.equal(typeof entry.render, 'function', `${entry.id} 缺少 render`)
+    assert.ok(Array.isArray(entry.propSchema), `${entry.id} 的 propSchema 必须是数组`)
+
+    for (const field of entry.propSchema) {
+      assert.ok(field.key, `${entry.id} 有 propSchema 项缺少 key`)
+      assert.ok(
+        ['text', 'number', 'color', 'select', 'boolean', 'json'].includes(field.type),
+        `${entry.id}.${field.key} 的 type 非法：${field.type}`,
+      )
+      if (field.type === 'select') {
+        assert.ok(Array.isArray(field.options) && field.options.length, `${entry.id}.${field.key} 的 select 缺少 options`)
+      }
+    }
+
+    // propSchema 里的每个 key 都应能在 defaultProps 中找到（否则面板一上手就是空值）
+    const missing = entry.propSchema
+      .map((field) => field.key)
+      .filter((key) => {
+        const parts = String(key).split('.')
+        let cur = entry.defaultProps
+        for (const part of parts) {
+          if (cur == null || typeof cur !== 'object') return true
+          cur = cur[part]
+        }
+        return cur === undefined
+      })
+    assert.deepEqual(missing, [], `${entry.id} 的 propSchema 键在 defaultProps 中不存在：${missing.join(', ')}`)
+  }
+})
+
+test('图表按文档声明的 data 结构必须真能出图', async () => {
+  // references/charts.md 里声明的结构，逐条实现验证
+  const DOCS = {
+    'chart-line': { categories: ['一月', '二月'], series: [{ name: 'A', values: [1, 2] }] },
+    'chart-area': { categories: ['一月', '二月'], series: [{ name: 'A', values: [1, 2] }] },
+    'chart-bar': { categories: ['一月', '二月'], series: [{ name: 'A', values: [1, 2] }] },
+    'chart-stacked-bar': { categories: ['一月', '二月'], series: [{ name: 'A', values: [1, 2] }] },
+    'chart-hbar': { categories: ['华东', '华北'], values: [10, 20] },
+    'chart-pie': { items: [{ name: 'A', value: 1 }, { name: 'B', value: 2 }] },
+    'chart-donut': { items: [{ name: 'A', value: 1 }, { name: 'B', value: 2 }] },
+    'chart-funnel': { items: [{ name: 'A', value: 1 }, { name: 'B', value: 2 }] },
+    'chart-gauge': { value: 60, max: 100, name: '完成率' },
+    'chart-radar': { indicators: ['A', 'B'], series: [{ name: 'S', values: [1, 2] }] },
+    'chart-scatter': { points: [[1, 2], [3, 4]], series: [{ name: 'S', points: [[1, 2]] }] },
+    'chart-heatmap': { rows: ['X', 'Y'], cols: ['A', 'B'], values: [[1, 2], [3, 4]] },
+    'chart-sparkline': { values: [1, 3, 2] },
+  }
+
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-2') })
+  for (const [id, data] of Object.entries(DOCS)) {
+    const entry = catalog.entries.get(id)
+    assert.ok(entry, `doc 提到的图表 ${id} 不存在`)
+    const props = { ...JSON.parse(JSON.stringify(entry.defaultProps)), data, title: 'T' }
+    const out = entry.render(props, { width: 440, height: 260, theme: 'light' })
+    const shapes = (String(out).match(/<(path|rect|circle|polyline|polygon|line)\b/g) || []).length
+    assert.ok(shapes > 0, `${id} 按文档结构 ${JSON.stringify(data)} 渲染后没有任何图元`)
+  }
+})
+
+test('每个目录条目对畸形 props 都不崩溃（防御式渲染）', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-3') })
+
+  const malformed = [
+    {},
+    { data: null },
+    { data: [] },
+    { data: {} },
+    { items: null },
+    { items: [null, undefined, 0, '', {}] },
+    { rows: null, cols: null, values: null },
+    { series: [null] },
+    { title: 123, label: null, text: {} },
+    { config: null },
+    { config: { colors: 'not-an-array' } },
+    { nodes: [null] },
+    { points: [null] },
+    { highlight: 'not-an-array' },
+    { regionLinks: [] },
+    { drill: 'guangdong' },
+  ]
+
+  for (const entry of catalog.entries.values()) {
+    for (const props of malformed) {
+      assert.doesNotThrow(
+        () => {
+          const out = entry.render(props, { width: 300, height: 200, theme: 'dark' })
+          assert.equal(typeof out, 'string', `${entry.id} 渲染结果应为字符串`)
+        },
+        `${entry.id} 在 props=${JSON.stringify(props)} 时崩溃`,
+      )
+    }
+  }
+})
+
+test('目录条目在深浅两种底色下都要有可读性区分（组件除外）', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-4') })
+  // 只抽查"跟随底色"的关键组件；装饰件（按钮/图标/二维码）允许品牌色固定
+  const followTheme = ['comp-card', 'comp-table', 'comp-text', 'comp-input', 'comp-tabs', 'comp-tree', 'comp-form', 'comp-stat']
+  for (const id of followTheme) {
+    const entry = catalog.entries.get(id)
+    if (!entry) continue
+    const light = entry.render(entry.defaultProps, { width: 400, height: 300, theme: 'light' })
+    const dark = entry.render(entry.defaultProps, { width: 400, height: 300, theme: 'dark' })
+    assert.notEqual(light, dark, `${id} 在深浅底色下渲染完全相同，说明没有跟随页面底色`)
+  }
+})
+
+test('地图数据集完整：三级下钻、区域路径有效、区域名可解析', async () => {
+  const geo = await import(pathToFileURL(join(CATALOG_DIR, '_geo.js')).href)
+  const { GEO_MAPS } = await import(pathToFileURL(join(CATALOG_DIR, '_geo-data.js')).href)
+
+  assert.equal(GEO_MAPS.china.level, 'country')
+  assert.ok(Object.keys(GEO_MAPS).length >= 34, `地图数量不足：${Object.keys(GEO_MAPS).length}`)
+
+  for (const [key, map] of Object.entries(GEO_MAPS)) {
+    assert.ok(map.label, `${key} 缺少 label`)
+    assert.ok(map.width > 0 && map.height > 0, `${key} 的 viewBox 非法`)
+    assert.ok(map.regions.length > 0, `${key} 没有区域`)
+    for (const region of map.regions) {
+      assert.ok(region.d.startsWith('M'), `${key}/${region.name} 的 path 不是合法起点`)
+      assert.ok(region.d.endsWith('Z'), `${key}/${region.name} 的 path 未闭合`)
+      assert.ok(Array.isArray(region.center) && region.center.length === 2, `${key}/${region.name} 缺少重心`)
+      assert.ok(
+        region.center.every((n) => Number.isFinite(n) && n >= 0 && n <= Math.max(map.width, map.height) * 1.5),
+        `${key}/${region.name} 的重心坐标越界：${region.center}`,
+      )
+    }
+  }
+
+  // 区域名解析：带不带「省/市」都应命中
+  for (const name of ['广东省', '广东', '北京市', '北京', '重庆市', '重庆']) {
+    assert.ok(geo.mapForRegion(name), `无法解析区域名「${name}」`)
+  }
+  assert.equal(geo.mapForRegion('火星省'), null, '未知区域应返回 null')
+  assert.ok(geo.childMapsOf('china').length >= 30, '中国地图应可下钻到省级')
+})

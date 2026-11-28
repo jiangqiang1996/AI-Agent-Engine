@@ -241,6 +241,51 @@ const SCENARIOS = [
       writeFileSync(file, 'def broken(:\n    pass\n')
     },
   },
+  {
+    title: '把自动修复降级成询问用户（无人值守契约）',
+    skill: 'ae-unit-test',
+    expect: /自动修复降级成询问用户/,
+    apply(root) {
+      const file = join(root, 'skills', 'ae-unit-test', 'SKILL.md')
+      writeFileSync(file, `${readFileSync(file, 'utf8')}\n2. 询问用户："检测到 N 个失败，是否自动诊断修复？"\n`)
+    },
+  },
+  {
+    title: '失败推回人工（dispatchTarget=manual 已移除）',
+    skill: 'ae-integration-test',
+    expect: /手动分派目标已移除/,
+    apply(root) {
+      const file = join(root, 'skills', 'ae-integration-test', 'SKILL.md')
+      writeFileSync(file, `${readFileSync(file, 'utf8')}\n失败时 dispatchTarget=manual，交人工判断。\n`)
+    },
+  },
+  {
+    title: 'unknown 根因（无规格时继续语义诊断的旧写法）',
+    skill: 'ae-e2e-test',
+    expect: /unknown 根因已移除/,
+    apply(root) {
+      const file = join(root, 'skills', 'ae-e2e-test', 'references', 'golden-lifecycle.md')
+      writeFileSync(file, `${readFileSync(file, 'utf8')}\n- 缺少基准文档时 rootCause = unknown。\n`)
+    },
+  },
+  {
+    title: '随包附带 gate.mjs 但正文未说明交付门槛用法',
+    skill: 'ae-frontend',
+    expect: /未说明交付门槛用法/,
+    apply(root) {
+      const file = join(root, 'skills', 'ae-frontend', 'SKILL.md')
+      writeFileSync(file, readFileSync(file, 'utf8').replaceAll('scripts/lib/gate.mjs', 'scripts/lib/other.mjs'))
+    },
+  },
+  {
+    title: '随包附带 api-smoke.mjs 但正文未说明接口验收用法',
+    skill: 'ae-backend',
+    expect: /未说明接口验收用法/,
+    apply(root) {
+      const file = join(root, 'skills', 'ae-backend', 'SKILL.md')
+      writeFileSync(file, readFileSync(file, 'utf8').replaceAll('scripts/api-smoke.mjs', 'scripts/probe.mjs'))
+    },
+  },
 ]
 
 test('校验器能拦住已修复的历史缺陷', async (t) => {

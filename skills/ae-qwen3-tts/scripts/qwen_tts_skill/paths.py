@@ -27,8 +27,8 @@ SKILL_SLUG = SKILL_NAME[3:] if SKILL_NAME.startswith("ae-") else SKILL_NAME
 # 配置文件里的顶层 key（与技能名一致）
 CONFIG_KEY = SKILL_NAME
 
-# 环境变量前缀（由技能名推导，不写死）
-ENV_PREFIX = "AE_" + SKILL_SLUG.upper().replace("-", "_")
+# 环境变量前缀（由技能名推导，不写死；末尾带下划线，拼接后缀即为完整变量名）
+ENV_PREFIX = "AE_" + SKILL_SLUG.upper().replace("-", "_") + "_"
 
 AE_ROOT_DIR = "ae"
 LOGS_DIR = "logs"

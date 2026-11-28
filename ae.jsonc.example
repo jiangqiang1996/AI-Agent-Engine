@@ -28,8 +28,10 @@
   "ae-qwen3-tts": {
     "modelRoot": "",
     "outputDir": "",
+    "modelVersion": "1.7b-fp32",
     "device": "auto",
     "dtype": "auto",
-    "attnImpl": "auto"
+    "attnImpl": "auto",
+    "quantization": "none"
   }
 }

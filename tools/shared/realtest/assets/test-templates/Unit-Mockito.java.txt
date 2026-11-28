@@ -1,0 +1,52 @@
+package <package>;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+/**
+ * 官方单元测试模板（JUnit 5 + Mockito，无 Spring 上下文）。
+ * 适用 Spring Boot 3 与 4。
+ * 参考：https://docs.spring.io/spring-boot/reference/testing/index.html
+ */
+@ExtendWith(MockitoExtension.class)
+class <ClassName>UnitTest {
+
+    @Mock
+    <Collaborator> collaborator;
+
+    @InjectMocks
+    <SystemUnderTest> target;
+
+    @Test
+    @DisplayName("<需求要点>：<期望行为>")
+    void shouldXxx() {
+        // Arrange
+        given(collaborator.someCall()).willReturn(<stub>);
+
+        // Act
+        var result = target.someMethod(<args>);
+
+        // Assert（一个用例只验一条规则）
+        assertThat(result).isEqualTo(<expected>);
+        verify(collaborator).someCall();
+    }
+
+    @Test
+    @DisplayName("<需求要点>：<异常分支>")
+    void shouldThrowWhenYyy() {
+        given(collaborator.someCall()).willReturn(null);
+
+        assertThatThrownBy(() -> target.someMethod(<args>))
+                .isInstanceOf(<SomeException>.class);
+    }
+}

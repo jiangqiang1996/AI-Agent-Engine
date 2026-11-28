@@ -140,6 +140,11 @@
           "type": "string",
           "description": "默认输出目录，留空表示用 <cwd>/ae/qwen3-tts/"
         },
+        "modelVersion": {
+          "type": "string",
+          "enum": ["1.7b-fp32", "1.7b-bf16", "1.7b-auto", "0.6b-fp32", "0.6b-bf16", "0.6b-auto"],
+          "description": "持久化模型版本；未配置时技能必须先询问用户并写入该字段"
+        },
         "device": {
           "type": "string",
           "pattern": "^(auto|cpu|cuda(:[0-9]+)?)$",
@@ -154,6 +159,20 @@
           "type": "string",
           "enum": ["auto", "sdpa", "flash_attention_2", "eager", "flex_attention"],
           "description": "默认注意力实现"
+        },
+        "quantization": {
+          "type": "string",
+          "enum": [
+            "none",
+            "torchao-int8-weight-only",
+            "torchao-int8-dynamic",
+            "torchao-int4-weight-only",
+            "bnb-8bit",
+            "bnb-4bit",
+            "quanto-int8",
+            "hqq-int4"
+          ],
+          "description": "可选量化后端，与 modelVersion 正交；缺省 none"
         }
       }
     }

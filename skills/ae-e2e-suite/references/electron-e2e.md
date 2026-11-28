@@ -28,7 +28,7 @@
 
 分层判据：unit 无 jsdom（`environment: 'node'`），renderer 测法 = `vi.fn()` 桩替换 `globalThis.window.<bridge>` + 真实 store（Pinia/Redux 等按项目形态）；electron mock = `vi.mock('electron')` 把 `ipcMain.handle` 捕获进 `vi.hoisted(() => new Map())` 后直调 handler。integration 用 `mkdtemp` 真实临时目录。浏览器 e2e 只留必须真实窗口/渲染的链路。
 
-**集中管理规则**：测试代码（三层测试与各自 helpers/fixtures/setup）全部落 `<测试根>`，业务源码目录内零测试文件；运行产物与配置文件同址归类（`test-results/`、`reports/`、`golden/`），覆盖率统一 `coverage/` 根；spec 内显式截图/日志经 helper 导出的 `e2eResultsRoot` 常量落位，禁止依赖 `process.cwd()`。除视觉基线经用户确认入库外，产物一律 gitignore：
+**集中管理规则**：测试代码（三层测试与各自 helpers/fixtures/setup）全部落 `<测试根>`，业务源码目录内零测试文件；运行产物与配置文件同址归类（`test-results/`、`reports/`、`golden/`），覆盖率统一 `coverage/` 根；spec 内显式截图/日志经 helper 导出的 `e2eResultsRoot` 常量落位，禁止依赖 `process.cwd()`。除视觉基线需纳入版本控制外，产物一律 gitignore：
 
 ```gitignore
 <测试根>/e2e/test-results/

@@ -144,9 +144,25 @@ if (electronEntry) {
   check('browsers', browsersOk, browsersDetail)
 }
 
-// electron 可启动入口（仅 electron 目标传参时检查）
+// electron 可启动入口（显式传参时校验；未传时自动定位并以信息项给出结论，避免"入口路径必须问用户"）
 if (electronEntry) {
   check('electron-entry', existsSync(electronEntry), electronEntry)
+} else {
+  const entryCandidates = [
+    'out/main/index.js', 'dist/main/index.js', 'dist-electron/main/index.js',
+    'app/main/index.js', 'src-tauri/target/release',
+  ]
+  const found = entryCandidates.filter((rel) => existsSync(join(root, rel)))
+  const pkgMain = pkg?.main && typeof pkg.main === 'string' ? pkg.main : null
+  if (pkgMain && !found.includes(pkgMain) && existsSync(join(root, pkgMain))) found.push(pkgMain)
+  checks.push({
+    name: 'electron-entry',
+    ok: true,
+    informational: true,
+    detail: found.length
+      ? `自动定位到可启动入口：${found.join('、')}`
+      : '未定位到构建产物入口（源码直起目标可传 --electron-entry 指定；或先执行构建脚本）',
+  })
 }
 
 // 本机用户浏览器（web 复用优先：channel/executablePath；信息项，不计入 ok）

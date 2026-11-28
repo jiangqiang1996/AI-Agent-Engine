@@ -29,39 +29,82 @@ function failure(overrides = {}) {
   }
 }
 
-test('规则 1：stack 中有语法错误判定为测试代码问题', () => {
+test('规则 1：环境信号判定为环境问题并自动修环境', () => {
+  const out = JSON.parse(run(['--json', JSON.stringify([failure({ stackTrace: 'Error: connect ECONNREFUSED 127.0.0.1:8080' })])]))
+  assert.equal(out.auto, true)
+  assert.equal(out.rootCause, 'env')
+  assert.equal(out.dispatchTarget, 'env-fix')
+  assert.equal(out.rule, 1)
+  assert.deepEqual(out.matchedSignals, ['service-unreachable'])
+  assert.ok(out.envHints.length > 0)
+  assert.ok(out.nextAction.length > 0)
+})
+
+test('规则 1：浏览器内核缺失同样按环境处理', () => {
+  const out = JSON.parse(run([
+    '--json',
+    JSON.stringify([failure({ failureType: 'env', stackTrace: "browserType.launch: Executable doesn't exist at /ms-playwright/chromium" })]),
+  ]))
+  assert.equal(out.rootCause, 'env')
+  assert.equal(out.dispatchTarget, 'env-fix')
+  assert.deepEqual(out.matchedSignals, ['browser-missing'])
+})
+
+test('规则 2：测试自身错误判定为 self-fix', () => {
   const out = JSON.parse(run(['--json', JSON.stringify([failure({ stackTrace: 'ReferenceError: foo is not defined' })])]))
   assert.equal(out.rootCause, 'test')
   assert.equal(out.dispatchTarget, 'self-fix')
-  assert.equal(out.rule, 1)
+  assert.equal(out.rule, 2)
+  assert.equal(out.auto, true)
 })
 
-test('规则 2：全部测试失败判定为环境问题', () => {
+test('规则 2：定位器失效判定为 self-fix 而非环境问题', () => {
+  const out = JSON.parse(run([
+    '--json',
+    JSON.stringify([failure({ testLayer: 'e2e', failureType: 'selector', stackTrace: 'waiting for locator("button") to be visible' })]),
+  ]))
+  assert.equal(out.dispatchTarget, 'self-fix')
+  assert.equal(out.matchedSignals.length > 0, true)
+})
+
+test('规则 1 优先于规则 2：环境信号与测试信号同时出现时先修环境', () => {
+  const out = JSON.parse(run([
+    '--json',
+    JSON.stringify([failure({ stackTrace: 'ECONNREFUSED\nReferenceError: foo is not defined' })]),
+  ]))
+  assert.equal(out.rule, 1)
+  assert.equal(out.dispatchTarget, 'env-fix')
+})
+
+test('规则 3：全量失败且无单点信号时按环境处理', () => {
   const out = JSON.parse(run(['--json', JSON.stringify([failure(), failure()]), '--total', '2']))
   assert.equal(out.rootCause, 'env')
-  assert.equal(out.dispatchTarget, 'manual')
-  assert.equal(out.rule, 2)
+  assert.equal(out.dispatchTarget, 'env-fix')
+  assert.equal(out.rule, 3)
+  assert.equal(out.confidence, 'medium')
 })
 
-test('规则 4：没有基准文档时要求人工确认，根因标记为 unknown', () => {
+test('规则 4：无需求规格时以实现契约为基准继续语义诊断', () => {
   const out = JSON.parse(run(['--json', JSON.stringify([failure()])]))
-  assert.equal(out.rootCause, 'unknown')
-  assert.equal(out.dispatchTarget, 'manual')
+  assert.equal(out.needsAgentDiagnosis, true)
   assert.equal(out.rule, 4)
+  assert.equal(out.baseline, 'implementation')
+  assert.equal(out.auto, true)
+  assert.equal(out.baselinePaths.requirementPath, null)
+  assert.ok(out.instructions.length > 0)
 })
 
-test('规则 3：有基准文档时输出需要语义诊断的上下文', () => {
+test('规则 4：有需求规格时基线为 spec', () => {
   const out = JSON.parse(run([
     '--json', JSON.stringify([failure()]),
     '--requirement', 'docs/requirements.md',
   ]))
   assert.equal(out.needsAgentDiagnosis, true)
-  assert.equal(out.rule, 3)
-  assert.equal(out.requirementPath, 'docs/requirements.md')
-  assert.ok(out.instructions.length > 0)
+  assert.equal(out.baseline, 'spec')
+  assert.equal(out.baselinePaths.requirementPath, 'docs/requirements.md')
 })
 
-test('规则 3 的失败项带上完整的失败字段（含 stackTrace）', () => {
+test('规则 4 的失败项带上完整的失败字段（含 stackTrace）', () => {
   const out = JSON.parse(run([
     '--json', JSON.stringify([failure()]),
     '--requirement', 'docs/requirements.md',
@@ -77,7 +120,8 @@ test('用例规格路径可单独提供', () => {
     '--case-spec', 'docs/test-cases.md',
   ]))
   assert.equal(out.needsAgentDiagnosis, true)
-  assert.equal(out.caseSpecPath, 'docs/test-cases.md')
+  assert.equal(out.baseline, 'spec')
+  assert.equal(out.baselinePaths.caseSpecPath, 'docs/test-cases.md')
 })
 
 test('集成层标识合法', () => {
@@ -94,7 +138,7 @@ test('--json 接受顶层对象形态（与 --input 一致）', () => {
     '--json', JSON.stringify({ failures: [failure()], requirementPath: 'docs/requirements.md' }),
   ]))
   assert.equal(out.needsAgentDiagnosis, true)
-  assert.equal(out.requirementPath, 'docs/requirements.md')
+  assert.equal(out.baselinePaths.requirementPath, 'docs/requirements.md')
 })
 
 test('带 BOM 的输入文件可被解析', () => {
@@ -126,4 +170,19 @@ test('非法 testLayer 被拒绝', () => {
     () => run(['--json', JSON.stringify([failure({ testLayer: 'api' })])]),
     (error) => error.status === 1,
   )
+})
+
+test('任何分支都不输出需要人工确认的分派目标', () => {
+  const cases = [
+    [failure({ stackTrace: 'ECONNREFUSED' })],
+    [failure({ stackTrace: 'ReferenceError: x is not defined' })],
+    [failure()],
+    [failure(), failure()],
+  ]
+  for (const failures of cases) {
+    const out = JSON.parse(run(['--json', JSON.stringify(failures), '--total', String(failures.length)]))
+    assert.equal(out.auto, true)
+    assert.notEqual(out.dispatchTarget, 'manual')
+    assert.notEqual(out.dispatchTarget, 'escalate')
+  }
 })

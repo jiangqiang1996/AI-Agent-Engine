@@ -6,13 +6,13 @@
 
 ## 仅执行模式（mode=test-only）
 
-只执行项目**已有**的 E2E 脚本，不新增、不修改测试脚本。
+只执行项目**已有**的 E2E 脚本，不新增脚本。
 
 1. 解析输入：URL 或功能描述 + 可选用例规格路径
 2. 检测分辨率（按 [分辨率自动检测](resolution-detection.md) 四级优先级）
 3. 定位项目已有的 `.spec.ts`：
    - 优先使用项目既有测试目录（`tests/e2e/`、`e2e/`、`__tests__/` 等）
-   - 无既有目录时，向用户说明没有可执行的脚本并停止
+   - 无既有目录时，切换到 `mode=script` 生成最小冒烟脚本，并在报告里写明原因
 4. 执行测试：
 
    ```bash
@@ -23,9 +23,9 @@
 
 5. 收集结果：通过/失败/截图/DOM 快照
 6. 报告与取证落盘到 `ae/e2e-test/reports/`
-7. 如有失败，构建 TestFailureBundle 并进入测试失败处理流程
+7. 如有失败，构建 TestFailureBundle 并进入失败闭环
 
-> 本模式**不**修改任何测试脚本。若失败原因判定为 test bug，切换到 `mode=script` 修正脚本；若判定为 production bug，转由前端修复流程处理。
+> 本模式只读既有脚本；失败归因为 test bug 时**仍在本流程内修复该 spec**（`self-fix`），不为修复单独切换流程。归因为 production bug 时按 `production` 修产品代码的最小改动点。
 
 ---
 
@@ -53,7 +53,8 @@
 
 7. 收集结果：通过/失败/截图/DOM 快照
 8. 成功的测试脚本固化为 golden 回归资产（见 [golden 生命周期与失败处理](golden-lifecycle.md)）
-9. 如有失败，构建 TestFailureBundle 并进入测试失败处理流程
+9. 如有失败，构建 TestFailureBundle 并进入失败闭环
+10. **视觉确认**：打开本轮关键截图/录像/trace 逐项核对画面与预期一致，结论写入交付报告
 
 ---
 

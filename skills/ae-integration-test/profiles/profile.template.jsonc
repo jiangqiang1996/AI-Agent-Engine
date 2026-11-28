@@ -1,0 +1,87 @@
+// realtest - profile template (copy to profiles/<name>.jsonc and edit).
+// JSONC: // and /* */ comments and trailing commas are allowed.
+{
+  "Name": "my-project",
+  // Paths (relative to repo root) that identify this project for auto-selection.
+  "MatchPaths": ["pom.xml"],
+  // Directory (relative to repo root) where the build runs.
+  "WorkDir": ".",
+
+  // Spring Boot major version drives which official test packages/templates apply.
+  // Boot 3: @MockitoBean/@MockitoSpyBean and MockMvcTester exist from 3.4 (3.0-3.3 use @MockBean + MockMvc);
+  //         @ServiceConnection exists from 3.1; web-layer tests are in spring-boot-starter-test.
+  // Boot 4: web-layer tests need spring-boot-starter-webmvc-test (not in starter-test); RestTestClient available.
+  "SpringBoot": { "Major": 3, "Version": "3.x" },
+
+  "Build": {
+    "Tool": "maven",
+    // {module} and {test} are substituted at run time.
+    "Args": ["-pl", "{module}", "-am", "test", "-Dtest={test}", "-Dsurefire.failIfNoSpecifiedTests=false"],
+    "DefaultModule": ".",
+    "Modules": ["."],
+    "TestPattern": "*Test"
+    // Optional per-mode overrides:
+    // "UnitDefaultModule": "...", "UnitArgs": [...], "IntegrationArgs": [...]
+  },
+
+  "Database": {
+    // Engine: postgres (default) | mysql | mariadb | mssql | oracle | opengauss | kingbase | dm.
+    // Image/InternalPort/DataDir/Healthcheck/Client/DropTemplate default per engine (see scripts/lib/profile.py).
+    "Engine": "postgres",
+    "ComposeFile": "assets/docker-compose.test-deps.yml",
+    "Image": "postgres:16-alpine",
+    // Container name is optional: defaults to a profile-unique "<profile>-db" so different
+    // profiles (even same engine) never collide. Set explicitly only if you need a fixed name.
+    // "Container": "my-project-db",
+    "Host": "localhost",
+    "HostPort": 15432,
+    "Name": "app_test",
+    "User": "test",
+    "Password": "test123",
+    // Optional engine overrides:
+    // "RootPassword": "test123",                 // MySQL/MariaDB root (defaults to Password)
+    // "InternalPort": 5432,                       // container-side port
+    // "DataDir": "/var/lib/postgresql/data",      // volume mount target
+    // "Healthcheck": "pg_isready -U test -d app_test",  // runs INSIDE the container; literal values
+    // "Client": ["psql","-U","{user}","-d","{name}","-v","ON_ERROR_STOP=1","-f","{file}"],
+    // "DropTemplate": "DROP TABLE IF EXISTS {tables} CASCADE;",
+    "Env": {
+      // Values may embed ${ENV_VAR} indirection so a shared profile stays secret-free,
+      // e.g. "UrlValue": "${EXTERNAL_DB_URL}". Indirection is required by external-env.
+      "Url": "DATASOURCE_URL", "UrlValue": "jdbc:postgresql://localhost:15432/app_test",
+      "Username": "DATASOURCE_USERNAME", "UsernameValue": "test",
+      "Password": "DATASOURCE_PASSWORD", "PasswordValue": "test123"
+    }
+  },
+
+  // Migration: "liquibase" | "flyway" | "none".
+  // EnableEnv turns the tool on; ChangelogEnv + ChangelogValue set the changelog.
+  // For Liquibase, point OverrideFile at a gitignored generated/ master (auto-generated
+  // in numeric order from SourceDir when missing) and load it via a file: URL
+  // (no writes into the project tree).
+  "Migration": { "Tool": "none", "EnableEnv": "", "ChangelogEnv": "" },
+
+  "Increments": { "Dir": "sql", "Glob": "*.sql" },
+  "TestBase": "",
+  "Isolation": "transactional-rollback",
+
+  // Optional: coverage (official JaCoCo). The skill NEVER edits the project build; it only
+  // reads reports the project already produces. Enable JaCoCo in the project (ask the user)
+  // or point Report at an existing report. Script: scripts/report_coverage.py.
+  // "Coverage": { "Tool": "jacoco", "Report": "", "MinLine": 0, "MinBranch": 0 },
+
+  // Integration DB provisioning strategy:
+  //   external-compose      - skill starts a Docker DB and injects datasource env (works everywhere)
+  //   testcontainers        - project uses spring-boot-testcontainers + @ServiceConnection
+  //   spring-docker-compose - project uses spring-boot-docker-compose (reads compose.yml)
+  //   external-env          - no Docker: point at an already-running real environment via
+  //                           Database.Env values (use ${ENV_VAR} for connection info/secrets).
+  //                           Set AllowMigrate only if the skill may migrate that environment.
+  "Provisioning": {
+    "Strategy": "external-compose",
+    // external-env only: probe Database.Host:HostPort before running (default true).
+    "Probe": true
+    // external-env only: run migration/override master against the environment (default false).
+    // "AllowMigrate": false
+  }
+}

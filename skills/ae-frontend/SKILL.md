@@ -1,11 +1,11 @@
 ---
 name: ae-frontend
-description: 前端开发与修复：新建页面/组件、按设计稿或截图还原视觉、实现复杂交互逻辑、接入真实接口、搭建状态管理；以及视觉、交互、状态、API 联调与无障碍缺陷的诊断与修复（以 DOM 结构化数据诊断为主、截图为辅）。Use when the user asks to build new frontend pages or components, restore a design from mockups, implement interaction logic, integrate real APIs, set up state management, or diagnose and fix broken layout, styling, interaction, state management, API integration or accessibility issues.
+description: 当用户要新建/还原前端页面或组件、按设计稿或截图做视觉还原、实现复杂交互逻辑、接入真实接口、搭建状态管理，或要诊断修复页面视觉错位/样式错误、交互失效、状态 bug、接口联调失败、无障碍问题时使用。触发词：前端、页面、组件、样式、布局、CSS、响应式、视觉还原、设计稿、交互、状态管理、接口联调、无障碍、a11y、页面报错、错位、点不动、frontend、component、layout、styling。内置无人值守闭环：静态检查 → 分层测试 → 三源归因 → 自动修复 → 回归 → 视觉验证 → 交付门槛，直到可交付。Use when the user asks to build new frontend pages or components, restore a design from mockups, implement interaction logic, integrate real APIs, set up state management, or diagnose and fix broken layout, styling, interaction, state management, API integration or accessibility issues.
 license: GPL-3.0-or-later
-compatibility: 需要 Node.js 18+ 以运行标准 Playwright（npx playwright）做视觉验证与 DOM 诊断；其余依赖由被开发/被修复项目的既有技术栈决定
+compatibility: 需要 Node.js 18+ 以运行 scripts/lib/gate.mjs（交付门槛）与标准 Playwright（npx playwright）做视觉验证和 DOM 诊断；其余依赖由被开发/被修复项目的既有技术栈决定
 metadata:
   author: ae-skills
-  version: 1.0.0
+  version: 1.1.0
   ae-group: 实施与交付
 ---
 
@@ -18,8 +18,7 @@ metadata:
 - **新建模式**（`mode=dev`）：从零实现页面与组件——视觉还原、自由设计、交互逻辑、API 联调、状态管理、组件封装、性能优化、可访问性
 - **修复模式**（`mode=fix`）：诊断并修复已有页面的缺陷——视觉错位、交互失效、状态 bug、接口联调失败、无障碍问题
 
-两种模式**共享**同一套上下文检测、实现规范与验证闭环；差异只在两处：
-**入口**（新建 vs 诊断）与**改动量**（按需求实现 vs 最小改动修复）。
+两种模式**共享**同一套上下文检测、自动闭环与交付门槛；差异只在本章「模式专属要求」列出的改动量。
 
 角色卡是纯 Markdown，位于 `references/roles/`，不绑定任何宿主：
 
@@ -48,8 +47,8 @@ metadata:
 ## 不适用场景
 
 - 后端接口、数据层、业务逻辑实现或修复 → 属于**后端**范畴
-- 浏览器端到端测试与取证 → 属于**端到端测试**范畴
-- 单元级与集成级测试编写 → 属于**单元测试 / 集成测试**范畴
+- 浏览器端到端测试工程搭建、脚本编写与取证 → 属于**端到端测试**范畴
+- 单元级与集成级测试的编写与分诊 → 属于**单元测试 / 集成测试**范畴
 - 需求澄清与方案决策推敲 → 属于**需求追问**范畴
 
 ---
@@ -66,7 +65,7 @@ metadata:
 判定细则：
 
 1. 描述里同时出现"新增功能"和"页面报错" → **先 fix 再 dev**：先把坏掉的修好，再做新增。
-2. 描述含糊、两种模式都说得通 → 按 `dev` 处理，但**先向用户确认一句**再动手。
+2. 描述含糊、两种模式都说得通 → 按 `dev` 处理，并在交付报告里写明判定依据（不中断流程等确认）。
 3. 用户显式给 `mode=dev` / `mode=fix` → 严格照办。
 
 ---
@@ -77,15 +76,44 @@ metadata:
 
 - **技术栈**：框架与版本、构建工具（Vite / Next / Webpack / Rsbuild）、语言与方言（TS / JSX / Vue SFC / Svelte）
 - **样式方案**：CSS Modules / Tailwind / styled-components / CSS-in-JS / Sass / Less，以及 `tailwind.config.*` 主题令牌
-- **设计信号**：设计令牌与 CSS 变量（`--color-*`、`--spacing-*`、`--font-*`）、组件库（shadcn/ui、Material UI、Chakra、Ant Design、Radix 或项目自有）、排版（字体导入、`@font-face`、Google Fonts）、调色板、动画库（Framer Motion、GSAP、anime.js、Vue Transition）、间距与布局模式
+- **设计信号**：设计令牌与 CSS 变量（`--color-*`、`--spacing-*`、`--font-*`）、组件库（shadcn/ui、Material UI、Chakra、Ant Design、Radix 或项目自有）、排版（字体导入、`@font-face`）、调色板、动画库、间距与布局模式
 - **数据流**：状态管理方案（Redux / Zustand / Pinia / MobX / Context）、数据获取模式（React Query / SWR / 自研 request 层 / axios 实例）、既有 hooks 与工具函数
 - **路由与页面结构**：路由定义、页面级约定、布局组件（Layout / Shell / Nav）
+- **验证入口**：项目既有校验脚本（typecheck / lint / build / test / e2e）与其 npm script 名、开发服务器启动方式与端口、既有测试与截图基线位置
+
+---
+
+## 共享：自动闭环（核心契约）
+
+全流程默认**无人值守**：不等待确认，不把失败留给"人工判断"。每一轮都走同一条链路：
+
+1. **基线**：先跑一遍静态检查与同层既有测试，记录数量、失败清单与证据路径。
+2. **归因**：每个失败项按三源归类（见下表），一次只动一类。
+3. **修复**：按归因修对应的一侧；禁止为了让检查变绿而放宽断言、删除用例、跳过测试或改期望值迎合实现。
+4. **回归**：重跑同层全部项，确认目标失败消失且无新增失败。
+5. **收敛**：最多 3 轮；连续 2 轮同一失败无进展 → 停止循环，输出阻塞报告（已试变更、证据、剩余假设、需要的一个最小外部输入）。
+6. **门槛**：`scripts/lib/gate.mjs` 全绿才算交付达标；任何必检项失败都不得宣称完成。
+
+### 三源归因
+
+| 失败源 | 典型症状 | 本技能的动作 |
+|--------|----------|-------------|
+| 环境 | 服务未起、端口占用、依赖缺失、凭据失效、浏览器内核缺失、代理阻断 | 修环境后重跑，不改代码 |
+| 源码 | 断言与需求/契约一致，但页面行为不符；最小复现稳定 | `fix` 最小改动修复；`dev` 直接修复 |
+| 测试资产 | 选择器漂移、期望值过时、mock 形状错、用例自身有 bug | **不改测试代码**；记录为阻塞项，给出精确修复点与证据 |
+| flaky | 重跑忽过忽挂 | 先消除竞态与硬等待；连续 3 次同因挂按源码/测试资产重判 |
+
+### 自主决策梯度
+
+1. 能从项目真源自证（代码、配置、设计令牌、契约、既有测试）→ 自行推断，把假设写进交付报告。
+2. 只能二选一、且选错的代价不可逆（改公共契约、删除数据、写生产环境）→ 才用宿主的交互式提问能力提**一个**最小问题，同时给出推荐答案与默认兜底。
+3. 需要外部凭据且项目与环境变量里都没有 → 记为阻塞项并继续能做的部分，不用假数据伪造通过。
 
 ---
 
 ## 新建模式流程
 
-1. **任务分析**：识别涉及的组件、页面、接口与数据模型，明确要交付什么
+1. **任务分析**：识别涉及的组件、页面、接口与数据模型，明确交付清单
 2. **上下文检测**（见上）
 3. **实现**：
    - 必须沿用检测到的技术栈
@@ -93,26 +121,23 @@ metadata:
    - 保持与既有 API 风格、命名约定一致
    - 全新项目使用 HTML + JS + CSS 原生实现，除非用户明确指定其他技术栈
 4. **状态与容错**：每个数据请求补齐加载 / 错误 / 空态；处理重复提交、竞态与失败回滚
-5. **验证**：执行项目既有校验（类型检查、lint、构建），再做一轮视觉验证
-6. **输出**：变更文件列表、实现说明（复用了什么、为何新建）、验证结论
-
----
+5. **自建验证**（项目没有对应测试资产时）：在 `ae/frontend/verify/` 写一份 Playwright 冒烟脚本，覆盖本次交付的关键路径、错误态与视觉断言；这是**验收证据**，不改动项目自身测试目录
+6. **自动闭环**（见上），直到静态检查、分层测试、视觉验证全部通过
+7. **交付门槛**：写 `ae/frontend/gate.json` 并跑 `scripts/lib/gate.mjs`，全绿后输出交付报告
 
 ## 修复模式流程
 
 1. **解析问题描述和可选 URL**，确认复现条件
 2. **上下文检测**（见上）
-3. **诊断**——按"先视觉后逻辑"顺序，消除推诿：
+3. **基线**：跑同层既有测试与静态检查，记录失败清单
+4. **诊断**——按"先视觉后逻辑"顺序，消除推诿：
    - **先查 DOM/样式**：用标准 Playwright 获取渲染后的元素节点、计算样式、布局几何
    - **再查交互逻辑/状态管理**：事件绑定、状态流转、API 调用
-   - 必要时截图辅助确认（辅诊断依据，保存到 `ae/frontend/screenshots/`）
-   - 排查维度：
-     - 视觉层面：CSS 属性、布局、间距、对齐、响应式、颜色、字体
-     - 交互层面：事件绑定、状态管理、条件渲染、表单联动、路由
-     - 接口层面：API 调用、请求/响应处理、认证集成、加载/错误/空态
-4. **修复**：遵循项目既有实现规范与命名约定，优先复用既有组件与工具函数
-5. **验证**：用标准 Playwright 重新获取 DOM 数据对比，必要时截图对比，确认问题消失且未引入新问题
-6. **输出**：诊断结论、变更文件列表、验证结果
+   - 截图作为辅助佐证（保存到 `ae/frontend/screenshots/`）
+   - 排查维度：视觉（CSS 属性、布局、间距、响应式、颜色、字体）、交互（事件、状态、条件渲染、表单、路由）、接口（调用、请求/响应处理、认证、加载/错误/空态）
+5. **修复**：遵循项目既有规范，优先复用既有组件与工具函数；`fix` 模式最小改动
+6. **回归**：用标准 Playwright 重新获取 DOM 数据对比，必要时截图对比，确认问题消失且未引入新问题；重跑同层既有测试
+7. **交付门槛**：同新建模式，全绿后输出诊断结论 + 变更文件列表 + 验证结果
 
 ---
 
@@ -123,38 +148,43 @@ metadata:
 - 可以新建文件、抽取组件、调整结构
 - 按需求自由决定实现方案，但必须说明取舍
 - **不镀金**：不引入需求未声明的功能、依赖或抽象
+- 项目没有测试资产时，允许在 `ae/frontend/verify/` 自建验收脚本（不属于项目测试代码）
+- API 联调类交付可用 `scripts/api-smoke.mjs` + `ae/frontend/api-smoke.json` 做接口契约验收，避免手写探针
 
 ### 修复模式
 
 - **最小改动**：只修缺陷本身，不顺手重构、不新增功能、不升级依赖
 - 只修改职责范围内的前端代码（CSS / HTML / JS / TS / JSX / TSX / Vue 等）
-- **不修改测试代码**（测试由测试类技能负责）
+- **不修改项目测试代码**：测试资产缺陷记录为阻塞项，交测试域工作流修复
 - **不修改后端业务逻辑代码**
+- 不新增 `ae/frontend/verify/` 之外的验证脚本
 
 ---
 
 ## 共享实现要求
 
 1. 只修改前端代码，不修改后端业务逻辑代码
-2. **不修改测试代码**
+2. **不修改项目测试代码**
 3. **不执行 Git 操作**
 4. 遵循项目已有开发模式与编码规范，确保产出与现有代码风格一致
 5. 状态管理：每个请求都要有明确的加载 / 错误 / 空态处理，不允许只写成功分支
 6. 交互逻辑必须处理重复提交、竞态与失败回滚，不假设接口一定成功
+7. 交付前必须真实跑过检查与测试；没有运行证据不得宣称通过
 
 ---
 
-## 视觉验证
+## 视觉与可访问性验证
 
 两种模式完成后都做一轮视觉验证：
 
 1. 启动（或复用）本地开发服务器
 2. 通过标准 Playwright 打开目标页面
-3. 截图保存到 `ae/frontend/screenshots/`
+3. 截图保存到 `ae/frontend/screenshots/`（修复模式保留修复前后两张）
 4. 检查：布局错位、间距、对齐、响应式断点、颜色与字体一致性、对比度、层级
-5. 发现问题就修复并重新截图，直到通过
-
-修复模式下，**截图对比是修复前后的直接证据**，务必保留修复前的那张。
+5. 同时采集两类硬证据：
+   - **控制台审计**：页面加载与关键交互期间的 `console.error` / 未捕获异常，必须为空
+   - **无障碍快照**：关键控件具备可访问名称与角色（`getByRole` 能定位），键盘焦点可达
+6. 发现问题就修复并重新截图，直到通过
 
 截图用于**审美与布局判断**，不用于精确定位元素几何；需要精确几何时读取 DOM 的计算样式与布局数据。
 
@@ -166,23 +196,55 @@ npx playwright screenshot --viewport-size=1440,900 <url> ae/frontend/screenshots
 
 ---
 
+## 交付门槛（可执行）
+
+把"可交付"写成机器判定的检查集：`ae/frontend/gate.json` 描述本次交付要过的项，`scripts/lib/gate.mjs` 逐项执行并产出 `ae/frontend/gate-report.json`。
+
+```json
+{
+  "name": "<本次交付名称>",
+  "checks": [
+    { "id": "typecheck", "kind": "command", "layer": "static", "command": "npm run typecheck" },
+    { "id": "lint", "kind": "command", "layer": "static", "command": "npm run lint" },
+    { "id": "build", "kind": "command", "layer": "static", "command": "npm run build" },
+    { "id": "unit", "kind": "command", "layer": "unit", "command": "npm run test:unit -- --run" },
+    { "id": "e2e", "kind": "command", "layer": "e2e", "command": "npx playwright test <相关 spec>" },
+    { "id": "api", "kind": "command", "layer": "acceptance", "command": "node scripts/api-smoke.mjs --cwd .", "required": false },
+    { "id": "smoke", "kind": "command", "layer": "acceptance", "command": "node ae/frontend/verify/smoke.mjs" },
+    { "id": "screenshots", "kind": "file", "layer": "evidence", "patterns": ["ae/frontend/screenshots/*.png"], "minCount": 1 }
+  ]
+}
+```
+
+```bash
+node scripts/lib/gate.mjs --cwd <项目根> --config ae/frontend/gate.json
+```
+
+规则：
+
+- 每个 `command` 必须是项目真实存在的脚本或本次自建的验收脚本，不允许写占位命令
+- 项目没有对应检查时不要写进 gate.json，改为在交付报告里显式声明缺失项与理由；gate.json 至少包含一条静态检查、一条分层测试或自建验收、一条证据文件检查
+- 命令超时或非 0 退出即失败；只有 `required: false` 的项失败才可降级为告警
+- 门槛未全绿时，交付报告必须把未通过项、归因与已试修复写清楚，不得用"已知问题"一笔带过
+
+---
+
 ## 产物与日志
 
 | 类型 | 路径 |
 |------|------|
 | 视觉验证截图 | `ae/frontend/screenshots/` |
+| 验收脚本（项目无测试资产时） | `ae/frontend/verify/` |
+| 接口验收计划与报告（可选） | `ae/frontend/api-smoke.json`、`ae/frontend/verify/api-report.json` |
+| 交付门槛配置与报告 | `ae/frontend/gate.json`、`ae/frontend/gate-report.json` |
 | 命令日志 | `ae/logs/frontend/` |
-
----
 
 ## 角色卡调度
 
-角色卡是纯 Markdown，位于 `references/roles/`，不绑定任何宿主：
-
 | 角色卡 | 职责 | 调度时机 |
 |--------|------|----------|
-| `references/roles/frontend-dev.md` | 页面/组件实现、交互逻辑、状态管理 | 新建模式 |
-| `references/roles/frontend-fix.md` | 前端问题诊断与修复闭环 | 修复模式 |
+| `references/roles/frontend-dev.md` | 页面/组件实现、交互逻辑、状态管理、自动闭环 | 新建模式 |
+| `references/roles/frontend-fix.md` | 前端问题诊断、修复与回归闭环 | 修复模式 |
 
 **并行派发**：若宿主支持子代理派发能力，将当前模式下所需的角色卡**并行**分派，每卡一份独立上下文；若不支持，则在当前会话内**顺序**执行同一批角色卡，产出格式不变。
 
@@ -191,10 +253,11 @@ npx playwright screenshot --viewport-size=1440,900 <url> ae/frontend/screenshots
 ## 安全边界
 
 - 不修改后端业务逻辑代码
-- 不修改测试代码
+- 不修改项目测试代码
 - 不执行 Git 操作
 - 视觉验证前确认本地开发服务器可用，不擅自改动服务启动配置
 - 不向外部服务上传代码、页面内容、DOM 快照或截图
+- 不为了让门槛变绿而放宽断言、跳过用例或伪造证据
 
 ---
 
@@ -202,4 +265,8 @@ npx playwright screenshot --viewport-size=1440,900 <url> ae/frontend/screenshots
 
 - 新建模式：功能与视觉均已实现，符合既有设计体系与代码规范
 - 修复模式：问题已修复且根因清楚，修复前后对比证据齐备
-- 两者共同：项目既有校验（类型检查 / lint / 构建）通过；已完成一轮视觉验证并输出截图路径与检查结论；变更文件列表与说明已输出
+- 两者共同：
+  - 项目既有校验（类型检查 / lint / 构建）与同层既有测试通过，或未通过项已归因并给出精确修复点
+  - 视觉验证已执行，截图、控制台审计与无障碍结论齐备
+  - `ae/frontend/gate-report.json` 的必检项全部通过
+  - 已输出变更文件列表、实现/诊断说明与假设清单

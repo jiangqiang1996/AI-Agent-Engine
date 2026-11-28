@@ -19,22 +19,312 @@
       "from": "ae-paths.mjs"
     }
   ],
+  "ae-frontend": [
+    {
+      "to": "scripts/lib/gate.mjs",
+      "from": "gate.mjs"
+    },
+    {
+      "to": "scripts/lib/ae-paths.mjs",
+      "from": "ae-paths.mjs"
+    },
+    {
+      "to": "scripts/api-smoke.mjs",
+      "from": "api-smoke.mjs"
+    }
+  ],
+  "ae-backend": [
+    {
+      "to": "scripts/lib/gate.mjs",
+      "from": "gate.mjs"
+    },
+    {
+      "to": "scripts/lib/ae-paths.mjs",
+      "from": "ae-paths.mjs"
+    },
+    {
+      "to": "scripts/api-smoke.mjs",
+      "from": "api-smoke.mjs"
+    }
+  ],
   "ae-unit-test": [
     {
       "to": "scripts/triage.mjs",
       "from": "triage.mjs"
+    },
+    {
+      "to": "scripts/lib/gate.mjs",
+      "from": "gate.mjs"
+    },
+    {
+      "to": "scripts/lib/ae-paths.mjs",
+      "from": "ae-paths.mjs"
+    },
+    {
+      "to": ".gitignore",
+      "from": "realtest/.gitignore"
+    },
+    {
+      "to": "assets/docker-compose.test-deps.yml",
+      "from": "realtest/assets/docker-compose.test-deps.yml"
+    },
+    {
+      "to": "assets/test-templates/IT-MockMvc.java.txt",
+      "from": "realtest/assets/test-templates/IT-MockMvc.java.txt"
+    },
+    {
+      "to": "assets/test-templates/IT-Testcontainers-Boot3.java.txt",
+      "from": "realtest/assets/test-templates/IT-Testcontainers-Boot3.java.txt"
+    },
+    {
+      "to": "assets/test-templates/IT-Testcontainers-Boot4.java.txt",
+      "from": "realtest/assets/test-templates/IT-Testcontainers-Boot4.java.txt"
+    },
+    {
+      "to": "assets/test-templates/README.md",
+      "from": "realtest/assets/test-templates/README.md"
+    },
+    {
+      "to": "assets/test-templates/Slice-Web-Boot3.java.txt",
+      "from": "realtest/assets/test-templates/Slice-Web-Boot3.java.txt"
+    },
+    {
+      "to": "assets/test-templates/Slice-Web-Boot4.java.txt",
+      "from": "realtest/assets/test-templates/Slice-Web-Boot4.java.txt"
+    },
+    {
+      "to": "assets/test-templates/Unit-Mockito.java.txt",
+      "from": "realtest/assets/test-templates/Unit-Mockito.java.txt"
+    },
+    {
+      "to": "profiles/profile.template.jsonc",
+      "from": "realtest/profiles/profile.template.jsonc"
+    },
+    {
+      "to": "references/coverage-and-boundaries.md",
+      "from": "realtest/references/coverage-and-boundaries.md"
+    },
+    {
+      "to": "references/db-provisioning.md",
+      "from": "realtest/references/db-provisioning.md"
+    },
+    {
+      "to": "references/profiling.md",
+      "from": "realtest/references/profiling.md"
+    },
+    {
+      "to": "references/requirement-mapping.md",
+      "from": "realtest/references/requirement-mapping.md"
+    },
+    {
+      "to": "references/spring-boot-testing.md",
+      "from": "realtest/references/spring-boot-testing.md"
+    },
+    {
+      "to": "references/test-design.md",
+      "from": "realtest/references/test-design.md"
+    },
+    {
+      "to": "references/test-granularity.md",
+      "from": "realtest/references/test-granularity.md"
+    },
+    {
+      "to": "references/test-lifecycle.md",
+      "from": "realtest/references/test-lifecycle.md"
+    },
+    {
+      "to": "references/test-types.md",
+      "from": "realtest/references/test-types.md"
+    },
+    {
+      "to": "scripts/apply_sql_file.py",
+      "from": "realtest/scripts/apply_sql_file.py"
+    },
+    {
+      "to": "scripts/bootstrap_db.py",
+      "from": "realtest/scripts/bootstrap_db.py"
+    },
+    {
+      "to": "scripts/detect_project.py",
+      "from": "realtest/scripts/detect_project.py"
+    },
+    {
+      "to": "scripts/lib/__init__.py",
+      "from": "realtest/scripts/lib/__init__.py"
+    },
+    {
+      "to": "scripts/lib/profile.py",
+      "from": "realtest/scripts/lib/profile.py"
+    },
+    {
+      "to": "scripts/regenerate_liquibase_master.py",
+      "from": "realtest/scripts/regenerate_liquibase_master.py"
+    },
+    {
+      "to": "scripts/report_coverage.py",
+      "from": "realtest/scripts/report_coverage.py"
+    },
+    {
+      "to": "scripts/reset_test_db.py",
+      "from": "realtest/scripts/reset_test_db.py"
+    },
+    {
+      "to": "scripts/run_real_test.py",
+      "from": "realtest/scripts/run_real_test.py"
     }
   ],
   "ae-integration-test": [
     {
       "to": "scripts/triage.mjs",
       "from": "triage.mjs"
+    },
+    {
+      "to": "scripts/lib/gate.mjs",
+      "from": "gate.mjs"
+    },
+    {
+      "to": "scripts/lib/ae-paths.mjs",
+      "from": "ae-paths.mjs"
+    },
+    {
+      "to": "scripts/api-smoke.mjs",
+      "from": "api-smoke.mjs"
+    },
+    {
+      "to": ".gitignore",
+      "from": "realtest/.gitignore"
+    },
+    {
+      "to": "assets/docker-compose.test-deps.yml",
+      "from": "realtest/assets/docker-compose.test-deps.yml"
+    },
+    {
+      "to": "assets/test-templates/IT-MockMvc.java.txt",
+      "from": "realtest/assets/test-templates/IT-MockMvc.java.txt"
+    },
+    {
+      "to": "assets/test-templates/IT-Testcontainers-Boot3.java.txt",
+      "from": "realtest/assets/test-templates/IT-Testcontainers-Boot3.java.txt"
+    },
+    {
+      "to": "assets/test-templates/IT-Testcontainers-Boot4.java.txt",
+      "from": "realtest/assets/test-templates/IT-Testcontainers-Boot4.java.txt"
+    },
+    {
+      "to": "assets/test-templates/README.md",
+      "from": "realtest/assets/test-templates/README.md"
+    },
+    {
+      "to": "assets/test-templates/Slice-Web-Boot3.java.txt",
+      "from": "realtest/assets/test-templates/Slice-Web-Boot3.java.txt"
+    },
+    {
+      "to": "assets/test-templates/Slice-Web-Boot4.java.txt",
+      "from": "realtest/assets/test-templates/Slice-Web-Boot4.java.txt"
+    },
+    {
+      "to": "assets/test-templates/Unit-Mockito.java.txt",
+      "from": "realtest/assets/test-templates/Unit-Mockito.java.txt"
+    },
+    {
+      "to": "profiles/profile.template.jsonc",
+      "from": "realtest/profiles/profile.template.jsonc"
+    },
+    {
+      "to": "references/coverage-and-boundaries.md",
+      "from": "realtest/references/coverage-and-boundaries.md"
+    },
+    {
+      "to": "references/db-provisioning.md",
+      "from": "realtest/references/db-provisioning.md"
+    },
+    {
+      "to": "references/profiling.md",
+      "from": "realtest/references/profiling.md"
+    },
+    {
+      "to": "references/requirement-mapping.md",
+      "from": "realtest/references/requirement-mapping.md"
+    },
+    {
+      "to": "references/spring-boot-testing.md",
+      "from": "realtest/references/spring-boot-testing.md"
+    },
+    {
+      "to": "references/test-design.md",
+      "from": "realtest/references/test-design.md"
+    },
+    {
+      "to": "references/test-granularity.md",
+      "from": "realtest/references/test-granularity.md"
+    },
+    {
+      "to": "references/test-lifecycle.md",
+      "from": "realtest/references/test-lifecycle.md"
+    },
+    {
+      "to": "references/test-types.md",
+      "from": "realtest/references/test-types.md"
+    },
+    {
+      "to": "scripts/apply_sql_file.py",
+      "from": "realtest/scripts/apply_sql_file.py"
+    },
+    {
+      "to": "scripts/bootstrap_db.py",
+      "from": "realtest/scripts/bootstrap_db.py"
+    },
+    {
+      "to": "scripts/detect_project.py",
+      "from": "realtest/scripts/detect_project.py"
+    },
+    {
+      "to": "scripts/lib/__init__.py",
+      "from": "realtest/scripts/lib/__init__.py"
+    },
+    {
+      "to": "scripts/lib/profile.py",
+      "from": "realtest/scripts/lib/profile.py"
+    },
+    {
+      "to": "scripts/regenerate_liquibase_master.py",
+      "from": "realtest/scripts/regenerate_liquibase_master.py"
+    },
+    {
+      "to": "scripts/report_coverage.py",
+      "from": "realtest/scripts/report_coverage.py"
+    },
+    {
+      "to": "scripts/reset_test_db.py",
+      "from": "realtest/scripts/reset_test_db.py"
+    },
+    {
+      "to": "scripts/run_real_test.py",
+      "from": "realtest/scripts/run_real_test.py"
     }
   ],
   "ae-e2e-test": [
     {
       "to": "scripts/triage.mjs",
       "from": "triage.mjs"
+    },
+    {
+      "to": "scripts/lib/gate.mjs",
+      "from": "gate.mjs"
+    },
+    {
+      "to": "scripts/lib/ae-paths.mjs",
+      "from": "ae-paths.mjs"
+    }
+  ],
+  "ae-e2e-suite": [
+    {
+      "to": "scripts/lib/gate.mjs",
+      "from": "gate.mjs"
+    },
+    {
+      "to": "scripts/lib/ae-paths.mjs",
+      "from": "ae-paths.mjs"
     }
   ]
 }

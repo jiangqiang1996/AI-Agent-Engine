@@ -1,0 +1,38 @@
+package <package>;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;   // Boot 3.x 包名
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;  // 取代 @MockBean（Boot 3.4+）
+import org.springframework.test.web.servlet.assertj.MockMvcTester;          // 需 AssertJ（Boot 3.4+）
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+
+/**
+ * 官方 Web 层切片测试模板（Spring Boot 3.x）。
+ * 参考：https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html
+ * 依赖：spring-boot-starter-test（+ AssertJ）。
+ * 注意小版本：@MockitoBean 与 MockMvcTester 自 3.4 起；3.0–3.3 用 @MockBean + MockMvc。
+ */
+@WebMvcTest(<Controller>.class)
+class <Controller>SliceTest {
+
+    @Autowired
+    MockMvcTester mvc;
+
+    @MockitoBean
+    <Service> service;
+
+    @Test
+    @DisplayName("<需求要点>")
+    void shouldXxx() {
+        given(service.someCall()).willReturn(<stub>);
+
+        assertThat(mvc.get().uri("/api/...").accept(MediaType.APPLICATION_JSON))
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.code").isEqualTo("000000");
+    }
+}

@@ -9,8 +9,9 @@
     python tests/test_tts.py --keep      # 保留测试产物 ae/<slug>/tmp/selftest/（默认清理）
 
 GPU 部分会按需自动下载缺失模型（ModelScope 优先）到模型目录：
-    voice_clone → Qwen3-TTS-12Hz-0.6B-Base (~2.5GB)
-    voice_design → Qwen3-TTS-12Hz-1.7B-VoiceDesign (~3.4GB)
+    voice_clone → Qwen3-TTS-12Hz-1.7B-Base (~4.5GB；显式 --model-name 0.6b 时用 0.6B)
+    voice_design → Qwen3-TTS-12Hz-1.7B-VoiceDesign (~4.5GB)
+量化端到端（torchao int8）在未安装 torchao 或模型未就绪时 SKIP。
 
 结果三态: PASS / FAIL / SKIP（无 GPU 或前置依赖缺失）。
 退出码: 0 = 全部通过；1 = 存在 FAIL。
@@ -27,6 +28,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -106,7 +108,11 @@ def _vram_info() -> str:
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env = dict(
+        os.environ,
+        PYTHONIOENCODING="utf-8",
+        AE_QWEN3_TTS_MODEL_VERSION="1.7b-fp32",
+    )
     return subprocess.run(
         [sys.executable, str(SKILL_DIR / "scripts" / "tts.py"), *args],
         capture_output=True, text=True, encoding="utf-8",
@@ -524,6 +530,72 @@ def c8():
     return "API 与 CLI 默认音色均为 Eric（成都口音）"
 
 
+@case("C8b 默认模型为 1.7B，且 0.6B 不暴露 1.7B 专属能力")
+def c8b():
+    import inspect
+    from qwen_tts_skill import UnsupportedFeatureError, get_capabilities
+    from qwen_tts_skill.cli import _build_parser, main
+    from qwen_tts_skill.constants import DEFAULT_MODEL_NAME
+    from qwen_tts_skill.generation import generate_custom_voice, generate_voice_clone
+    assert DEFAULT_MODEL_NAME == "1.7b"
+    args = _build_parser().parse_args(["你好"])
+    assert args.model_name is None, args.model_name
+    assert args.model_version is None, args.model_version
+    assert inspect.signature(generate_custom_voice).parameters["model_name"].default == "1.7b"
+    assert inspect.signature(generate_voice_clone).parameters["model_name"].default == "1.7b"
+    full = get_capabilities("1.7b")
+    lite = get_capabilities("0.6b")
+    assert full.supports_instruct and full.supports_voice_design and full.supports_batch_instruct
+    assert not lite.supports_instruct and not lite.supports_voice_design and not lite.supports_batch_instruct
+    try:
+        generate_custom_voice("你好", model_name="0.6b", instruct="开心")
+    except UnsupportedFeatureError:
+        pass
+    else:
+        raise AssertionError("0.6B 不应接受 instruct")
+    for argv in (
+        ["--model-name", "0.6b", "-i", "开心", "你好"],
+        ["--model-name", "0.6b", "-m", "voice_design", "-i", "温柔女声", "你好"],
+        ["--model-name", "0.6b", "--instruct-file", "x.txt", "你好"],
+    ):
+        try:
+            main(argv)
+        except SystemExit as error:
+            assert error.code == 2, (argv, error.code)
+        else:
+            raise AssertionError(f"0.6B 应拒绝 1.7B 专属参数: {argv}")
+    return "默认 1.7b；0.6B 拒绝 instruct / voice_design / instruct-file"
+
+
+@case("C8c 未配置 modelVersion 时拒绝静默使用默认值")
+def c8c():
+    from qwen_tts_skill.cli import main
+    handle = tempfile.NamedTemporaryFile("w", suffix=".jsonc", delete=False, encoding="utf-8")
+    handle.write("{}")
+    handle.close()
+    config_path = handle.name
+    old_config = os.environ.get("AE_CONFIG")
+    old_version = os.environ.get("AE_QWEN3_TTS_MODEL_VERSION")
+    os.environ["AE_CONFIG"] = config_path
+    os.environ.pop("AE_QWEN3_TTS_MODEL_VERSION", None)
+    try:
+        try:
+            main(["你好"])
+        except SystemExit as error:
+            assert error.code == 2, error.code
+        else:
+            raise AssertionError("未配置 modelVersion 时不应静默生成")
+    finally:
+        if old_config is None:
+            os.environ.pop("AE_CONFIG", None)
+        else:
+            os.environ["AE_CONFIG"] = old_config
+        if old_version is not None:
+            os.environ["AE_QWEN3_TTS_MODEL_VERSION"] = old_version
+        Path(config_path).unlink(missing_ok=True)
+    return "已拒绝静默默认值，并列出可选版本"
+
+
 @case("C9 参考音频解码保障（m4a 自动转 wav）")
 def c9():
     import soundfile as sf
@@ -617,6 +689,185 @@ def c11():
     return ""
 
 
+@case("C12 AE_* 环境变量与 dtype 覆盖生效")
+def c12():
+    from pathlib import Path
+    from qwen_tts_skill.cli import _build_parser, _resolve_model_selection
+    from qwen_tts_skill.config import (
+        resolve_attn_impl, resolve_device_setting, resolve_model_root, resolve_output_dir,
+    )
+    from qwen_tts_skill.paths import ENV_PREFIX
+
+    assert ENV_PREFIX == "AE_QWEN3_TTS_", ENV_PREFIX
+    parser = _build_parser()
+    env = {"AE_QWEN3_TTS_MODEL_VERSION": "1.7b-fp32",
+           "AE_QWEN3_TTS_DTYPE": "bfloat16"}
+    with isolated_env(AE_CONFIG=None, **env), no_config_file():
+        args = parser.parse_args(["你好"])
+        got = _resolve_model_selection(args, parser)
+        assert got == ("1.7b-fp32", "1.7b", "bfloat16"), got
+    # 显式 CLI 精度优先于环境变量
+    with isolated_env(AE_CONFIG=None, **env), no_config_file():
+        args = parser.parse_args(["你好", "--dtype", "float32"])
+        assert _resolve_model_selection(args, parser)[2] == "float32"
+    # 其余环境变量覆盖
+    with isolated_env(AE_CONFIG=None, AE_QWEN3_TTS_DEVICE="cpu",
+                      AE_QWEN3_TTS_ATTN_IMPL="sdpa",
+                      AE_QWEN3_TTS_MODEL_ROOT="~/models-x",
+                      AE_QWEN3_TTS_OUTPUT_DIR="~/out-x"), no_config_file():
+        assert resolve_device_setting() == "cpu"
+        assert resolve_attn_impl() == "sdpa"
+        assert resolve_model_root() == Path("~/models-x").expanduser()
+        assert resolve_output_dir() == Path("~/out-x").expanduser()
+    return f"prefix={ENV_PREFIX}"
+
+
+@case("C13 量化注册表与设备/精度校验")
+def c13():
+    from qwen_tts_skill.constants import QUANTIZATION_CHOICES
+    from qwen_tts_skill.quantization import (
+        QUANTIZATIONS, QuantizationError, resolve_quantization,
+    )
+    assert list(QUANTIZATIONS) == QUANTIZATION_CHOICES, list(QUANTIZATIONS)
+    assert resolve_quantization("none", "cpu", "float32").backend == "none"
+    # 不支持的设备（int4 仅 CUDA）与未知名称
+    for name, device, dtype in (
+        ("torchao-int4-weight-only", "cpu", "bfloat16"),
+        ("bnb-8bit", "cpu", "bfloat16"),
+        ("no-such-quant", "cpu", "float32"),
+    ):
+        try:
+            resolve_quantization(name, device, dtype)
+            raise AssertionError(f"应拒绝: {name} on {device}")
+        except QuantizationError:
+            pass
+    # 后端缺失时给出安装提示（本机未装 torchao/bnb 时必然命中）
+    from qwen_tts_skill.quantization import is_backend_available
+    if not is_backend_available("bitsandbytes"):
+        try:
+            resolve_quantization("bnb-8bit", "cuda", "bfloat16")
+            raise AssertionError("缺依赖时应失败")
+        except QuantizationError as error:
+            assert "pip install" in str(error), str(error)
+    return f"{len(QUANTIZATIONS)} 种量化方式"
+
+
+@case("C14 量化精度自动校正与显式冲突保留")
+def c14():
+    from qwen_tts_skill.cli import _build_parser, _resolve_quantization
+    parser = _build_parser()
+    with isolated_env(AE_CONFIG=None, AE_QWEN3_TTS_QUANTIZATION=None), no_config_file():
+        args = parser.parse_args(["你好", "--quantization", "torchao-int4-weight-only"])
+        name, dtype = _resolve_quantization(args, "float32", False)
+        assert (name, dtype) == ("torchao-int4-weight-only", "bfloat16"), (name, dtype)
+        # 显式指定冲突精度时保持原值，由运行时校验报错
+        _, dtype = _resolve_quantization(args, "float32", True)
+        assert dtype == "float32"
+        args = parser.parse_args(["你好", "--quantization", "torchao-int8-weight-only"])
+        _, dtype = _resolve_quantization(args, "float32", False)
+        assert dtype == "float32"
+    return "int4→bf16；显式精度不被改写"
+
+
+@case("C15 单个 -s 非法音色前置拒绝，音色名大小写归一")
+def c15():
+    import unittest.mock as mock
+    from qwen_tts_skill.cli import _build_parser, _normalize_speakers, main
+
+    parser = _build_parser()
+    assert _normalize_speakers("eric", parser) == "Eric"
+    assert _normalize_speakers(["VIVIAN", "sohee"], parser) == ["Vivian", "Sohee"]
+    try:
+        _normalize_speakers(["Nobody"], parser)
+        raise AssertionError("非法音色应被拒绝")
+    except SystemExit as error:
+        assert error.code == 2, error.code
+    # 走完整 main：非法音色必须在加载模型前退出（用 mock 确保不会触发生成）
+    with mock.patch("qwen_tts_skill.cli.generate_custom_voice") as gen:
+        try:
+            main(["你好", "-s", "Nobody", "--model-version", "0.6b-fp32"])
+            raise AssertionError("应退出")
+        except SystemExit as error:
+            assert error.code == 2, error.code
+        gen.assert_not_called()
+    return ""
+
+
+@case("C16 输出冲突在加载模型前拦截")
+def c16():
+    import unittest.mock as mock
+    from qwen_tts_skill.generation import (
+        OutputConflictError, ensure_output_available, generate_custom_voice,
+    )
+    out = _SELFTEST_OUT / "preflight"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    existing = out / "exists.wav"
+    existing.write_bytes(b"x")
+    try:
+        ensure_output_available(existing, 1, False)
+        raise AssertionError("既有文件应报冲突")
+    except OutputConflictError as error:
+        assert str(existing) in str(error), str(error)
+    # 批量模板：只检查命中项，不误伤
+    ensure_output_available(out / "chapter-{i}.wav", 2, True)
+    (out / "chapter-001.wav").write_bytes(b"x")
+    try:
+        ensure_output_available(out / "chapter-{i}.wav", 2, True)
+        raise AssertionError("模板冲突应被检出")
+    except OutputConflictError:
+        pass
+    # 生成入口先查冲突，不得进入模型加载
+    with mock.patch("qwen_tts_skill.generation.get_model",
+                    side_effect=AssertionError("不应加载模型")):
+        try:
+            generate_custom_voice("你好", output=str(existing))
+            raise AssertionError("应报冲突")
+        except OutputConflictError:
+            pass
+    return ""
+
+
+@case("C17 同秒多次生成记录不互相覆盖")
+def c17():
+    from qwen_tts_skill.records import write_run_record
+    out = Path(tempfile.mkdtemp(prefix="tts-record-"))
+    paths = [write_run_record({"index": i}, cwd=out) for i in range(5)]
+    assert all(p is not None for p in paths), paths
+    assert len({p.name for p in paths}) == 5, [p.name for p in paths]
+    assert len(list((out / "ae" / "qwen3-tts" / "runs").glob("*.json"))) == 5
+    return f"{paths[0].name} …"
+
+
+@case("C18 半成品模型目录可被重新下载落成")
+def c18():
+    from qwen_tts_skill.model_store import _commit_staging, is_model_ready
+    root = _SELFTEST_OUT / "commit"
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True)
+    local = root / "model"
+    local.mkdir()
+    (local / "config.json").write_text("{}", encoding="utf-8")  # 中断留下的半成品
+    staging = root / ".model.downloading"
+    staging.mkdir()
+    (staging / "config.json").write_text("{}", encoding="utf-8")
+    (staging / "model.safetensors").write_bytes(b"\0" * 16)
+    _commit_staging(staging, local)
+    assert is_model_ready(local), "半成品目录应被替换为完整模型"
+    assert not staging.exists()
+    return ""
+
+
+@case("C19 CLI --list-quantizations")
+def c19():
+    from qwen_tts_skill.constants import QUANTIZATION_CHOICES
+    r = _run_cli("--list-quantizations")
+    assert r.returncode == 0, f"rc={r.returncode}, stderr={r.stderr}"
+    for name in QUANTIZATION_CHOICES:
+        assert name in r.stdout, f"缺少量化方式 {name}"
+    return f"{len(QUANTIZATION_CHOICES)} 种"
+
+
 # ============================================================================
 # Part D: GPU 端到端（真实生成；按需自动下载模型）
 # ============================================================================
@@ -647,16 +898,16 @@ def d2():
     return f"{len(paths)} 个文件"
 
 
-@case("D3 0.6B CustomVoice 传 instruct 出警告且不报错", depends_gpu=True)
+@case("D3 0.6B CustomVoice 拒绝 1.7B 专属 instruct", depends_gpu=True)
 def d3():
-    from qwen_tts_skill import generate_custom_voice
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        paths = generate_custom_voice(_TEXT_A, speaker="Serena",
-                                      instruct="非常开心", output=str(_SELFTEST_OUT / "cv_instruct.wav"))
-    log = buf.getvalue()
-    assert "不支持 instruct" in log, f"缺少警告输出: {log[-200:]}"
-    return _wav_ok(paths[0])
+    from qwen_tts_skill import UnsupportedFeatureError, generate_custom_voice
+    try:
+        generate_custom_voice(_TEXT_A, speaker="Serena", model_name="0.6b",
+                              instruct="非常开心", output=str(_SELFTEST_OUT / "cv_instruct.wav"))
+    except UnsupportedFeatureError as error:
+        assert "1.7B" in str(error) or "instruct" in str(error), str(error)
+        return "0.6B 已拒绝 instruct"
+    raise AssertionError("0.6B 不应接受 instruct")
 
 
 @case("D4 seed 固定采样可复现（同 seed → 同字节）", depends_gpu=True)
@@ -726,8 +977,8 @@ def d9():
     paths = generate_voice_clone(
         "这段声音是克隆生成的测试。", ref_audio=str(ref), ref_text=_TEXT_A,
         output=str(out))
-    base_dir = model_root() / "Qwen3-TTS-12Hz-0.6B-Base"
-    assert base_dir.exists(), "Base 模型目录未创建"
+    base_dir = model_root() / "Qwen3-TTS-12Hz-1.7B-Base"
+    assert base_dir.exists(), "1.7B Base 模型目录未创建"
     return _wav_ok(paths[0])
 
 
@@ -756,7 +1007,7 @@ def d11():
     return _wav_ok(paths[0])
 
 
-@case("D12 voice_design CLI 端到端（子进程，含 0.6B→1.7B 模型切换）", depends_gpu=True)
+@case("D12 voice_design CLI 端到端（子进程，1.7B）", depends_gpu=True)
 def d12():
     out = _SELFTEST_OUT / "cli_design.wav"
     r = _run_cli("设计音色端到端测试。", "-m", "voice_design",
@@ -785,7 +1036,23 @@ def d13():
     return _wav_ok(paths[0])
 
 
-GPU_CASES = [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13]
+@case("E1 量化端到端：torchao int8 仅权重（CPU/GPU 通用）")
+def e1():
+    from qwen_tts_skill.model_store import is_model_ready, model_path
+    from qwen_tts_skill.quantization import is_backend_available
+    if not is_backend_available("torchao"):
+        raise SkipTest("未安装 torchao（python scripts/install.py --quant torchao）")
+    if not is_model_ready(model_path("custom_voice")):
+        raise SkipTest("0.6B CustomVoice 模型未就绪")
+    out = _SELFTEST_OUT / "quant_int8.wav"
+    r = _run_cli("你好", "--model-version", "0.6b-fp32",
+                 "--quantization", "torchao-int8-weight-only",
+                 "--max-new-tokens", "30", "-o", str(out))
+    assert r.returncode == 0, f"rc={r.returncode}\nstderr={r.stderr[-800:]}"
+    return _wav_ok(out)
+
+
+GPU_CASES = [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, e1]
 
 
 # ============================================================================
@@ -833,7 +1100,8 @@ def main() -> int:
 
     if not args.gpu_only:
         for fn in (a1, a2, a3, a4, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13,
-                   c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11):
+                   c1, c2, c3, c4, c5, c6, c7, c8, c8b, c8c, c9, c10, c11,
+                   c12, c13, c14, c15, c16, c17, c18, c19):
             fn()
     if not args.fast:
         print(f"\n--- GPU 端到端 ({_vram_info()}) ---")

@@ -1,6 +1,6 @@
 ---
 name: ae-linux-remote-ops
-description: SSH 远程操作内网 Linux 服务器：执行 shell 命令/脚本（支持 sudo 提权）、SFTP 上传下载文件（带 MD5 校验）、连通性自检、查看服务状态与日志。Use when the user needs to run commands on a remote Linux server over SSH, upload or download files via SFTP, check connectivity, or inspect service status and logs on an intranet host. 触发关键词：SSH、远程执行、远程服务器、内网服务器、Linux 服务器、远程运维、远程登录、传文件、上传文件、下载文件、sudo 提权、remote command over ssh、sftp upload、sftp download、server ops.
+description: 当用户要通过 SSH 登录内网 Linux 服务器执行命令或脚本、sudo 提权、SFTP 上传下载文件、做连通性自检、查看服务状态与日志，或提到 SSH、远程执行、远程服务器、内网服务器、Linux 服务器、远程运维、远程登录、传文件、上传文件、下载文件、sudo 提权、remote command over ssh、sftp upload、sftp download、server ops 时使用。Use when the user needs to run commands on a remote Linux server over SSH, upload or download files via SFTP, check connectivity, or inspect service status and logs on an intranet host.
 license: GPL-3.0-or-later
 compatibility: 需要 Node.js 20+（运行本技能脚本）。零外部依赖：ssh2 及其纯 JS 依赖已打包为技能内置单文件 scripts/ssh2.dist.cjs，无需 npm install、无需 node_modules。需要能访问目标服务器的 SSH 端口（默认 22/TCP）。
 metadata:

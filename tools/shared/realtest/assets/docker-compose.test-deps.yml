@@ -1,0 +1,59 @@
+# Generic test-dependency compose for the realtest skill.
+# All values come from scripts/lib/profile.py (set_compose_environment) driven by the active
+# profile's Database.* settings, so this single file covers PostgreSQL / MySQL / MariaDB /
+# SQL Server / Oracle / openGauss / Kingbase / DM. Unknown engine env vars are ignored.
+# Start:  docker compose -f <this> up -d
+# Reset:  docker compose -f <this> --profile es down -v
+services:
+  db:
+    image: ${RT_DB_IMAGE:-postgres:16-alpine}
+    container_name: ${RT_DB_CONTAINER:-realtest-db}
+    environment:
+      # PostgreSQL / openGauss / Kingbase
+      POSTGRES_USER: ${RT_DB_USER:-test}
+      POSTGRES_PASSWORD: ${RT_DB_PASSWORD:-test123}
+      POSTGRES_DB: ${RT_DB_NAME:-app_test}
+      # MySQL / MariaDB
+      MYSQL_ROOT_PASSWORD: ${RT_DB_ROOT_PASSWORD:-test123}
+      MYSQL_DATABASE: ${RT_DB_NAME:-app_test}
+      MYSQL_USER: ${RT_DB_USER:-test}
+      MYSQL_PASSWORD: ${RT_DB_PASSWORD:-test123}
+      # SQL Server
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${RT_DB_PASSWORD:-test123}
+      # Oracle
+      ORACLE_PASSWORD: ${RT_DB_PASSWORD:-test123}
+      ORACLE_DATABASE: ${RT_DB_NAME:-app_test}
+      # Kingbase / DM
+      SYSTEM_PWD: ${RT_DB_PASSWORD:-test123}
+      SYSDBA_PWD: ${RT_DB_PASSWORD:-test123}
+    ports:
+      - "${RT_DB_PORT:-15432}:${RT_DB_INTERNAL_PORT:-5432}"
+    volumes:
+      - dbdata:${RT_DB_DATA_DIR:-/var/lib/postgresql/data}
+    healthcheck:
+      test: ["CMD-SHELL", "${RT_DB_HEALTHCHECK:-exit 0}"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  elasticsearch:
+    image: ${RT_ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.15.3}
+    container_name: ${RT_ES_CONTAINER:-realtest-es}
+    profiles: ["es"]
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "${RT_ES_PORT:-19200}:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  # Per-profile volume name (RT_DB_VOLUME) so different profiles never share a data dir.
+  dbdata:
+    name: ${RT_DB_VOLUME:-realtest-db-data}

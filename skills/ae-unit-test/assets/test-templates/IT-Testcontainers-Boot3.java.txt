@@ -1,0 +1,34 @@
+package <package>;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.containers.PostgreSQLContainer;      // Boot 3.x / Testcontainers 1.x 包名
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * 官方集成测试模板：Testcontainers + `@ServiceConnection`（Spring Boot 3.x / Testcontainers 1.x）。
+ * 参考：https://docs.spring.io/spring-boot/reference/testing/testcontainers.html
+ *
+ * 依赖（test scope）：spring-boot-testcontainers、org.testcontainers:junit-jupiter、org.testcontainers:postgresql
+ * `@ServiceConnection` 自动生成 JdbcConnectionDetails，覆盖 datasource 配置，无需手写 spring.datasource.*。
+ * 官方建议：上下文会被缓存，优先把容器声明为 Spring Bean 或用 @ImportTestcontainers 保证生命周期一致。
+ */
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class <Controller>IT {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Test
+    @DisplayName("<需求要点>")
+    void shouldXxx() {
+        // 用官方测试客户端断言（MockMvc / MockMvcTester / TestRestTemplate）
+    }
+}

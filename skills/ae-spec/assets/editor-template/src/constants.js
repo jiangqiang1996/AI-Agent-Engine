@@ -1,0 +1,72 @@
+/**
+ * 页面底色预设：组件据此自动适配深/浅配色。
+ * 与 scripts/spec-model.mjs 的 PAGE_BACKGROUNDS 保持一致。
+ */
+
+export const PAGE_BACKGROUNDS = {
+  light: { label: '白色', bg: '#ffffff', theme: 'light' },
+  dark: { label: '深色', bg: '#0f172a', theme: 'dark' },
+  blue: { label: '科技蓝', bg: 'linear-gradient(160deg,#0a2440,#061427)', theme: 'dark' },
+  navy: { label: '藏青', bg: '#0b1e33', theme: 'dark' },
+  slate: { label: '石板灰', bg: '#1e293b', theme: 'dark' },
+  green: { label: '护眼绿', bg: '#eef6ef', theme: 'light' },
+  none: { label: '透明', bg: 'transparent', theme: 'light' },
+}
+
+/** 页面分辨率预设 */
+export const PAGE_PRESETS = {
+  desktop: { label: '桌面 1440×900', width: 1440, height: 900 },
+  screen: { label: '大屏 1920×1080', width: 1920, height: 1080 },
+  tablet: { label: '平板 1024×768', width: 1024, height: 768 },
+  mobile: { label: '手机 390×844', width: 390, height: 844 },
+  android: { label: '安卓 360×800', width: 360, height: 800 },
+}
+
+/** 页面呈现方式 */
+export const PAGE_PRESENTS = {
+  page: '整页',
+  modal: '居中弹窗',
+  'drawer-right': '右侧抽屉',
+  'drawer-left': '左侧抽屉',
+}
+
+/** 页面实际底色（语义 token 或任意 CSS 颜色） */
+export function pageBackground(page) {
+  const value = page && typeof page.bg === 'string' ? page.bg.trim() : ''
+  if (value) {
+    const preset = PAGE_BACKGROUNDS[value]
+    return preset ? preset.bg : value
+  }
+  return page && page.theme === 'dark' ? PAGE_BACKGROUNDS.dark.bg : PAGE_BACKGROUNDS.light.bg
+}
+
+/** 页面是否深底（组件据此用深色/浅色配色） */
+export function pageTheme(page) {
+  const value = page && typeof page.bg === 'string' ? page.bg.trim() : ''
+  if (value && PAGE_BACKGROUNDS[value]) return PAGE_BACKGROUNDS[value].theme
+  const luminance = hexLuminance(value)
+  if (luminance != null) return luminance < 0.55 ? 'dark' : 'light'
+  return page && page.theme === 'dark' ? 'dark' : 'light'
+}
+
+/** 3 / 6 位十六进制颜色的相对亮度；非 hex 返回 null */
+function hexLuminance(value) {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(value || '').trim())
+  if (!match) return null
+  let hex = match[1]
+  if (hex.length === 3) hex = hex.split('').map((ch) => ch + ch).join('')
+  const r = parseInt(hex.slice(0, 2), 16)
+  const g = parseInt(hex.slice(2, 4), 16)
+  const b = parseInt(hex.slice(4, 6), 16)
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+}
+
+/** 当前页是否命中某个分辨率预设 */
+export function presetOf(page) {
+  if (!page) return ''
+  return (
+    Object.keys(PAGE_PRESETS).find(
+      (key) => PAGE_PRESETS[key].width === Number(page.width) && PAGE_PRESETS[key].height === Number(page.height),
+    ) || ''
+  )
+}

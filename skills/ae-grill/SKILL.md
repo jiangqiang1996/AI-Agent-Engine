@@ -1,6 +1,6 @@
 ---
 name: ae-grill
-description: 深度追问方案决策，一问一答推进共识。适用于用户提示词模糊、信息不明确需要逐层澄清的场景，以及对已有需求或设计做构建前压力测试的场景。
+description: 当用户提示词模糊、信息不明确、范围/验收标准未定，需要在动手前逐层澄清，或要对已有需求、方案、设计做构建前压力测试与决策推敲时使用。触发词：需求澄清、追问、澄清需求、明确需求、方案取舍、设计评审、压力测试、决策推敲、需求模糊、拿不准、先问清楚、grill、clarify requirements、pressure-test the design。只做逐个追问→达成共识，不产出文档、不编码。Use when a request is vague or underspecified and needs layered clarification, or an existing requirement or design needs pre-build pressure testing.
 license: GPL-3.0-or-later
 compatibility: 纯 Markdown 技能，无脚本、无外部依赖；任何支持 Agent Skills 规范的宿主即可运行
 metadata:

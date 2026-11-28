@@ -1,0 +1,38 @@
+package <package>;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;          // Boot 4.x 包名
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+
+/**
+ * 官方 Web 层切片测试模板（Spring Boot 4.x）。
+ * 参考：https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html
+ * 依赖（Boot 4 必须）：spring-boot-starter-webmvc-test（传递引入 spring-boot-webmvc-test；仅 spring-boot-starter-test 不含 WebMvc 测试支持）+ AssertJ。
+ * 实测：只加 spring-boot-starter-test 会报「程序包 org.springframework.boot.webmvc.test.autoconfigure 不存在」。
+ */
+@WebMvcTest(<Controller>.class)
+class <Controller>SliceTest {
+
+    @Autowired
+    MockMvcTester mvc;
+
+    @MockitoBean
+    <Service> service;
+
+    @Test
+    @DisplayName("<需求要点>")
+    void shouldXxx() {
+        given(service.someCall()).willReturn(<stub>);
+
+        assertThat(mvc.get().uri("/api/...").accept(MediaType.APPLICATION_JSON))
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.code").isEqualTo("000000");
+    }
+}

@@ -299,6 +299,7 @@ const report = {
 async function runTests(tests) {
   const start = Date.now();
   let passed = 0, failed = 0;
+  const failures = [];
   for (const [name, fn] of tests) {
     const stepStart = Date.now();
     try {
@@ -309,23 +310,49 @@ async function runTests(tests) {
       failed++;
       report.results.push({ stepId: name, status: 'failed', duration: Date.now() - stepStart, error: e.message, assertions: [] });
       console.error(`✗ ${name}: ${e.message}`);
+      // 分诊输入：字段口径与 scripts/triage.mjs 对齐
+      failures.push({
+        testLayer: 'integration',
+        failureType: classifyFailureType(e),
+        testName: name,
+        stackTrace: String(e.stack || e.message || ''),
+        expected: e.expected === undefined ? '' : JSON.stringify(e.expected),
+        actual: e.actual === undefined ? '' : JSON.stringify(e.actual),
+      });
     }
   }
   const duration = Date.now() - start;
   report.summary = { total: passed + failed, passed, failed, skipped: 0, duration };
   console.log(`\n结果: ${passed} 通过, ${failed} 失败, 共 ${passed + failed} 条`);
 
-  // 写入 JSON report
+  // 写入 JSON report 与分诊输入
   const fs = await import('fs');
   const path = await import('path');
-  const reportDir = path.join(process.cwd(), 'ae', 'integration-test', 'reports');
+  const aeDir = path.join(process.cwd(), 'ae', 'integration-test');
+  const reportDir = path.join(aeDir, 'reports');
   await fs.promises.mkdir(reportDir, { recursive: true });
   const runId = `run-${Date.now()}`;
   // 报告落盘前脱敏：token 等敏感字段不得写入产物
   await fs.promises.writeFile(path.join(reportDir, `${runId}.json`), JSON.stringify(redactSecrets(report), null, 2));
+  await fs.promises.writeFile(path.join(aeDir, 'failures.json'), JSON.stringify({
+    failures,
+    requirementPath: process.env.AE_REQUIREMENT_PATH || undefined,
+    caseSpecPath: process.env.AE_CASE_SPEC_PATH || undefined,
+    totalTestCount: passed + failed,
+  }, null, 2));
   console.log(`报告已写入: ae/integration-test/reports/${runId}.json`);
+  console.log('分诊输入已写入: ae/integration-test/failures.json');
 
   if (failed > 0) process.exit(1);
+}
+
+/** 失败类型归类：供 scripts/triage.mjs 选择信号表 */
+function classifyFailureType(error) {
+  const text = String(error?.message ?? '');
+  if (/ECONNREFUSED|ETIMEDOUT|timeout/i.test(text)) return 'timeout';
+  if (/status\s*5\d\d|Internal Server Error/i.test(text)) return 'http';
+  if (/ECONNREFUSED|ENOTFOUND|EADDRINUSE|Missing required environment variable/i.test(text)) return 'env';
+  return 'assertion';
 }
 ```
 
@@ -360,7 +387,7 @@ function validateDefinition(steps) {
 // - ECONNREFUSED / DNS 解析失败 → process.exit(2)
 // - 登录接口返回非 401 的认证失败（如 403 on login）→ process.exit(2)
 // 注意：仅在 login 函数内部的基础设施错误触发 exit(2)，
-// 普通请求的 401/403 走三路分流或 L2 修复，不直接 exit
+// 普通请求的 401/403 走三路分流记录为失败用例，不直接 exit
 ```
 
 ### 退出码语义
@@ -399,16 +426,10 @@ interface ApiTesterReport {
   fixDiffs?: Array<{
     round: number
     stepId: string
+    dispatchTarget: "env-fix" | "self-fix" | "production" | "spec-drift"
     description: string
     before: string
     after: string
-  }>
-  l3DiffReport?: Array<{
-    stepId: string
-    field: string
-    expected: unknown
-    actual: unknown
-    diff: string
   }>
 }
 ```

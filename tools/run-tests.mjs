@@ -8,7 +8,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -52,12 +52,30 @@ function main() {
     return
   }
 
-  process.stdout.write(`运行 ${files.length} 个测试文件\n\n`)
-  const result = spawnSync(process.execPath, ['--test', ...files], {
-    cwd: REPO_ROOT,
-    stdio: 'inherit',
-  })
-  process.exitCode = result.status ?? 1
+  // E2E 会各自拉起 Chromium 与 dev 服务；放在一次并行运行里会互相抢端口/文件锁导致挂死。
+  // 因此分两批：E2E 串行（每个文件单独一个进程），其余并行。
+  const isE2E = (file) => file.includes(`${sep}tests${sep}e2e${sep}`) || file.includes('/tests/e2e/')
+  const e2eFiles = files.filter(isE2E)
+  const unitFiles = files.filter((file) => !isE2E(file))
+
+  process.stdout.write(`运行 ${files.length} 个测试文件（单元 ${unitFiles.length} / E2E ${e2eFiles.length}）\n\n`)
+
+  const run = (batch) => {
+    if (!batch.length) return 0
+    const result = spawnSync(process.execPath, ['--test', ...batch], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    })
+    return result.status ?? 1
+  }
+
+  let status = run(unitFiles)
+  for (const file of e2eFiles) {
+    const code = run([file])
+    if (code !== 0 && status === 0) status = code
+  }
+
+  process.exitCode = status || 0
 }
 
 main()

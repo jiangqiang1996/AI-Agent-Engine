@@ -16,8 +16,9 @@ import time
 from pathlib import Path
 
 from .devices import seed_everything
+from .capabilities import get_capabilities
 from .config import resolve_default_output
-from .constants import AUDIO_SUFFIXES, DEFAULT_SPEAKER
+from .constants import AUDIO_SUFFIXES, DEFAULT_MODEL_NAME, DEFAULT_SPEAKER
 from .runtime import get_model
 
 
@@ -120,6 +121,43 @@ class OutputConflictError(ValueError):
     """目标输出文件已存在——默认拒绝覆盖（需显式 --overwrite）。"""
 
 
+def _target_paths(out: Path, count: int, is_batch: bool) -> list[Path]:
+    """按输出语义算出全部目标路径（单条/批量目录/模板/前缀）。"""
+    if is_batch:
+        if "{i}" in str(out):
+            targets = [Path(str(out).replace("{i}", f"{i:03d}")) for i in range(count)]
+        elif out.suffix.lower() in AUDIO_SUFFIXES:
+            targets = [out.parent / f"{out.stem}-{i:03d}{out.suffix}" for i in range(count)]
+        else:
+            targets = [out / f"{i:03d}.wav" for i in range(count)]
+    else:
+        targets = [out]
+    return [p if p.suffix else p.with_name(p.name + ".wav") for p in targets]
+
+
+def _check_output_conflicts(paths: list[Path], overwrite: bool) -> None:
+    if overwrite:
+        return
+    conflicts = [p for p in paths if p.exists()]
+    if conflicts:
+        names = "、".join(str(p) for p in conflicts)
+        raise OutputConflictError(
+            f"输出文件已存在，拒绝覆盖：{names}"
+            "（确认可覆盖后加 --overwrite 重跑；批量模式会覆盖目录内同名文件）"
+        )
+
+
+def ensure_output_available(output: str | Path | None, count: int,
+                            is_batch: bool, overwrite: bool = False) -> list[Path]:
+    """在加载模型前检查输出冲突，返回已规范化的目标路径。
+
+    生成前先查冲突，避免耗费一次完整推理才发现目标文件已存在。
+    """
+    paths = _target_paths(resolve_output_path(output), count, is_batch)
+    _check_output_conflicts(paths, overwrite)
+    return paths
+
+
 def _save_wavs(wavs: list, sr: int, output: str | Path, is_batch: bool,
                overwrite: bool = False) -> list[Path]:
     """保存音频。output 语义:
@@ -136,35 +174,10 @@ def _save_wavs(wavs: list, sr: int, output: str | Path, is_batch: bool,
     """
     import soundfile as sf
 
-    out = resolve_output_path(output)
+    targets = _target_paths(resolve_output_path(output), len(wavs), is_batch)
+    _check_output_conflicts(targets, overwrite)
 
-    # 先算齐全部目标路径（批量模式要一次看全，才能统一判定冲突）
-    if is_batch:
-        if "{i}" in str(out):
-            targets = [Path(str(out).replace("{i}", f"{i:03d}")) for i in range(len(wavs))]
-        elif out.suffix.lower() in AUDIO_SUFFIXES:
-            targets = [out.parent / f"{out.stem}-{i:03d}{out.suffix}" for i in range(len(wavs))]
-        else:
-            targets = [out / f"{i:03d}.wav" for i in range(len(wavs))]
-    else:
-        targets = [out]
-
-    normalized: list[Path] = []
-    for p in targets:
-        if not p.suffix:
-            p = p.with_name(p.name + ".wav")
-        normalized.append(p)
-
-    if not overwrite:
-        conflicts = [p for p in normalized if p.exists()]
-        if conflicts:
-            names = "、".join(str(p) for p in conflicts)
-            raise OutputConflictError(
-                f"输出文件已存在，拒绝覆盖：{names}"
-                "（确认可覆盖后加 --overwrite 重跑；批量模式会覆盖目录内同名文件）"
-            )
-
-    pairs = list(zip(normalized, wavs)) if is_batch else [(normalized[0], wavs[0])]
+    pairs = list(zip(targets, wavs)) if is_batch else [(targets[0], wavs[0])]
 
     paths: list[Path] = []
     for p, wav in pairs:
@@ -181,8 +194,9 @@ def _pad(value, n: int):
 
 
 def _prepare(registry_key: str, *, device, dtype, attn_implementation,
-             model_kwargs, seed, non_streaming):
-    model = get_model(registry_key, device, dtype, attn_implementation, model_kwargs)
+             model_kwargs, seed, non_streaming, quantization):
+    model = get_model(registry_key, device, dtype, attn_implementation, model_kwargs,
+                      quantization)
     seed_everything(seed)
     return model, resolve_non_streaming(non_streaming)
 
@@ -193,13 +207,14 @@ def generate_custom_voice(
     language: str | list[str] = "Chinese",
     instruct: str | list[str] = "",
     output: str | Path | None = None,
-    model_name: str = "0.6b",
+    model_name: str = DEFAULT_MODEL_NAME,
     *,
     overwrite: bool = False,
     device: str = "auto",
     dtype: str = "auto",
     attn_implementation: str = "auto",
     model_kwargs: dict | None = None,
+    quantization: str = "none",
     generation_kwargs: dict | None = None,
     seed: int | None = None,
     non_streaming: str | None = "auto",
@@ -221,12 +236,13 @@ def generate_custom_voice(
         text: 单条或批量文本。
         speaker: 音色名或音色列表。
         language: 语言或语言列表。
-        instruct: 情感/风格指令（0.6B 模型忽略）。
+        instruct: 情感/风格指令（1.7B 专属；0.6B 传非空会报 UnsupportedFeatureError）。
         output: 输出路径（单条=文件；批量=目录/含 {i} 模板/音频扩展名前缀；
             None=默认 <cwd>/ae/<skill-slug>/output.wav）。
-        model_name: 模型规模（0.6b / 1.7b）。
+        model_name: 模型规模（0.6b / 1.7b，默认 1.7b）。
         overwrite: 目标文件已存在时是否覆盖（默认 False=拒绝覆盖并报错）。
         device/dtype/attn_implementation/model_kwargs: 模型加载配置。
+        quantization: 量化方式（none / torchao-* / bnb-* / quanto-int8 / hqq-int4）。
         generation_kwargs: 额外透传给底层 generate() 的参数（覆盖同名项）。
         seed: 随机种子。
         non_streaming: auto/on/off。
@@ -235,18 +251,25 @@ def generate_custom_voice(
     Returns:
         输出文件路径列表。
     """
-    registry_key = "custom_voice_1.7b" if model_name == "1.7b" else "custom_voice"
-    model, ns = _prepare(registry_key, device=device, dtype=dtype,
-                         attn_implementation=attn_implementation,
-                         model_kwargs=model_kwargs, seed=seed,
-                         non_streaming=non_streaming)
+    if instruct:
+        has_instruct = (
+            any(str(item).strip() for item in instruct)
+            if isinstance(instruct, list)
+            else bool(str(instruct).strip())
+        )
+        if has_instruct:
+            get_capabilities(model_name).require("instruct", "自定义音色的 -i/--instruct")
 
+    registry_key = "custom_voice_1.7b" if model_name == "1.7b" else "custom_voice"
     is_batch = isinstance(text, list)
     texts = text if is_batch else [text]
     n = len(texts)
+    ensure_output_available(output, n, is_batch, overwrite)
 
-    if instruct and model_name == "0.6b":
-        print("[tts] 注意: 0.6B CustomVoice 模型不支持 instruct，将忽略该参数")
+    model, ns = _prepare(registry_key, device=device, dtype=dtype,
+                         attn_implementation=attn_implementation,
+                         model_kwargs=model_kwargs, seed=seed,
+                         non_streaming=non_streaming, quantization=quantization)
 
     gen = build_generation_kwargs(
         max_new_tokens=max_new_tokens, do_sample=do_sample, temperature=temperature,
@@ -278,6 +301,7 @@ def generate_voice_design(
     dtype: str = "auto",
     attn_implementation: str = "auto",
     model_kwargs: dict | None = None,
+    quantization: str = "none",
     generation_kwargs: dict | None = None,
     seed: int | None = None,
     non_streaming: str | None = "auto",
@@ -301,19 +325,21 @@ def generate_voice_design(
         language: 语言或语言列表。
         output: 输出路径。
         overwrite: 目标文件已存在时是否覆盖（默认 False=拒绝覆盖并报错）。
+        quantization: 量化方式（none / torchao-* / bnb-* / quanto-int8 / hqq-int4）。
         其余参数同 generate_custom_voice。
 
     Returns:
         输出文件路径列表。
     """
-    model, ns = _prepare("voice_design", device=device, dtype=dtype,
-                         attn_implementation=attn_implementation,
-                         model_kwargs=model_kwargs, seed=seed,
-                         non_streaming=non_streaming)
-
     is_batch = isinstance(text, list)
     texts = text if is_batch else [text]
     n = len(texts)
+    ensure_output_available(output, n, is_batch, overwrite)
+
+    model, ns = _prepare("voice_design", device=device, dtype=dtype,
+                         attn_implementation=attn_implementation,
+                         model_kwargs=model_kwargs, seed=seed,
+                         non_streaming=non_streaming, quantization=quantization)
 
     gen = build_generation_kwargs(
         max_new_tokens=max_new_tokens, do_sample=do_sample, temperature=temperature,
@@ -340,13 +366,14 @@ def generate_voice_clone(
     language: str | list[str] = "Auto",
     output: str | Path | None = None,
     *,
-    model_name: str = "0.6b",
+    model_name: str = DEFAULT_MODEL_NAME,
     overwrite: bool = False,
     x_vector_only: bool | list[bool] = False,
     device: str = "auto",
     dtype: str = "auto",
     attn_implementation: str = "auto",
     model_kwargs: dict | None = None,
+    quantization: str = "none",
     generation_kwargs: dict | None = None,
     seed: int | None = None,
     non_streaming: str | None = "auto",
@@ -370,9 +397,10 @@ def generate_voice_clone(
         ref_text: 参考音频文本（x_vector_only=True 时可省略）。
         language: 目标语言，默认 "Auto" 自动判断。
         output: 输出路径。
-        model_name: 模型规模（0.6b / 1.7b）。
+        model_name: 模型规模（0.6b / 1.7b，默认 1.7b）。
         x_vector_only: 仅使用声纹向量。
         overwrite: 目标文件已存在时是否覆盖（默认 False=拒绝覆盖并报错）。
+        quantization: 量化方式（none / torchao-* / bnb-* / quanto-int8 / hqq-int4）。
         其余参数同 generate_custom_voice。
 
     Returns:
@@ -384,14 +412,15 @@ def generate_voice_clone(
         ref_audio = ensure_decodable_ref_audio(ref_audio)
 
     registry_key = "voice_clone_1.7b" if model_name == "1.7b" else "voice_clone"
-    model, ns = _prepare(registry_key, device=device, dtype=dtype,
-                         attn_implementation=attn_implementation,
-                         model_kwargs=model_kwargs, seed=seed,
-                         non_streaming=non_streaming)
-
     is_batch = isinstance(text, list)
     texts = text if is_batch else [text]
     n = len(texts)
+    ensure_output_available(output, n, is_batch, overwrite)
+
+    model, ns = _prepare(registry_key, device=device, dtype=dtype,
+                         attn_implementation=attn_implementation,
+                         model_kwargs=model_kwargs, seed=seed,
+                         non_streaming=non_streaming, quantization=quantization)
 
     gen = build_generation_kwargs(
         max_new_tokens=max_new_tokens, do_sample=do_sample, temperature=temperature,

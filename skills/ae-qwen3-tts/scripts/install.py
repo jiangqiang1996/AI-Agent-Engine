@@ -5,6 +5,7 @@
     python install.py                  # auto: 检测到 NVIDIA 显卡 → 装 CUDA 版 PyTorch；否则 CPU 版
     python install.py --cuda cu128     # 指定 CUDA wheel (cu126/cu128/cu129)
     python install.py --cuda cpu       # 明确安装 CPU 版
+    python install.py --quant torchao  # 额外安装量化后端 (torchao/bitsandbytes/quanto/all)
     python install.py --dry-run        # 仅打印将执行的命令
 
 流程: 先安装 requirements.txt 里的其余依赖（qwen-tts、soundfile、modelscope、
@@ -29,6 +30,12 @@ CUDA_INDEX = "https://download.pytorch.org/whl/{tag}"
 
 # wheel tag → PyTorch 索引目录
 CUDA_TAGS = ["cu126", "cu128", "cu129"]
+
+QUANT_PACKAGES = {
+    "torchao": "torchao>=0.10.0",
+    "bitsandbytes": "bitsandbytes>=0.43.0",
+    "quanto": "optimum-quanto>=0.2.0",
+}
 
 REQUIREMENTS_FILE = Path(__file__).resolve().parent / "requirements.txt"
 
@@ -81,8 +88,8 @@ def requirements_without_torch() -> Path:
     return target
 
 
-def build_commands(tag: str) -> list[list[str]]:
-    """组装 pip 命令：先装其余依赖，最后按变体装 PyTorch。"""
+def build_commands(tag: str, quant: str = "none") -> list[list[str]]:
+    """组装 pip 命令：先装其余依赖，再按变体装 PyTorch，最后装量化依赖。"""
     pip = [sys.executable, "-m", "pip"]
     cmds: list[list[str]] = [
         pip + ["install", "--upgrade", "-r", str(requirements_without_torch())],
@@ -98,7 +105,18 @@ def build_commands(tag: str) -> list[list[str]]:
     if current is not None and not _tag_matches(current, tag):
         torch_cmd.append("--force-reinstall")
     cmds.append(torch_cmd)
+    for backend in quant_backends(quant):
+        cmds.append(pip + ["install", "--upgrade", QUANT_PACKAGES[backend]])
     return cmds
+
+
+def quant_backends(quant: str) -> list[str]:
+    """把 --quant 选项展开成后端名列表。"""
+    if quant == "none":
+        return []
+    if quant == "all":
+        return list(QUANT_PACKAGES)
+    return [quant]
 
 
 def _tag_matches(current: str, target: str) -> bool:
@@ -108,7 +126,7 @@ def _tag_matches(current: str, target: str) -> bool:
     return current.lower() == target.lower()
 
 
-def verify(tag: str) -> int:
+def verify(tag: str, quant: str = "none") -> int:
     print("\n[tts] 校验安装结果 ...")
     try:
         import torch
@@ -121,12 +139,23 @@ def verify(tag: str) -> int:
     if ok:
         for i in range(torch.cuda.device_count()):
             print(f"[tts]   GPU {i}: {torch.cuda.get_device_name(i)}")
+    failed = False
+    for backend in quant_backends(quant):
+        module = {"torchao": "torchao",
+                  "bitsandbytes": "bitsandbytes",
+                  "quanto": "optimum.quanto"}[backend]
+        try:
+            __import__(module)
+            print(f"[tts] 量化后端 {backend}: 已安装")
+        except ImportError as error:
+            print(f"[tts] 量化后端 {backend}: 导入失败（{error}）")
+            failed = True
     if tag != "cpu" and not ok:
         print("[tts] 警告: 安装了 CUDA 版 PyTorch 但 CUDA 不可用，请检查显卡驱动")
         return 1
     if tag == "cpu" and ok:
         print("[tts] 提示: 已存在可用的 CUDA 环境，建议用 --cuda cu128 重新安装以启用 GPU")
-    return 0
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -134,18 +163,22 @@ def main() -> int:
     parser.add_argument("--cuda", default="auto",
                         choices=["auto"] + CUDA_TAGS + ["cpu"],
                         help="PyTorch 变体 (默认: auto=检测 NVIDIA 显卡)")
+    parser.add_argument("--quant", default="none",
+                        choices=["none", *QUANT_PACKAGES, "all"],
+                        help="额外安装的量化后端 (默认: none)")
     parser.add_argument("--dry-run", action="store_true",
                         help="仅打印将执行的命令，不实际安装")
     args = parser.parse_args()
 
     tag = detect_cuda_tag() if args.cuda == "auto" else args.cuda
     print(f"[tts] PyTorch 变体: {tag}")
+    print(f"[tts] 量化后端: {args.quant}")
     if tag != "cpu" and not _has_nvidia_gpu():
         print("[tts] 警告: 未检测到 NVIDIA 显卡，安装 CUDA 版 PyTorch 也无法启用 GPU")
     current = installed_torch_tag()
     print(f"[tts] 当前 PyTorch 构建: {current or '未安装'}")
 
-    for cmd in build_commands(tag):
+    for cmd in build_commands(tag, args.quant):
         print("[tts] 运行:", " ".join(cmd))
         if args.dry_run:
             continue
@@ -157,7 +190,7 @@ def main() -> int:
     if args.dry_run:
         print("[tts] dry-run 完成，未实际安装")
         return 0
-    return verify(tag)
+    return verify(tag, args.quant)
 
 
 if __name__ == "__main__":

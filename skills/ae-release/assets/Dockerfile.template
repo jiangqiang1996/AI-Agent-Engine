@@ -1,0 +1,42 @@
+# 多阶段 Dockerfile 模板
+# 用法：把 <...> 占位符替换成项目真源；运行阶段基础镜像请用 digest 固定。
+# 设计要点：多阶段构建 / 非 root 运行 / 精简基础镜像 / 内置健康检查 / 不落密钥。
+
+# ------------------------- 构建阶段 -------------------------
+FROM <node:20-slim@sha256:...> AS build
+WORKDIR /src
+
+# 先拷贝依赖清单，最大化利用层缓存（锁文件变化才重装依赖）
+COPY <package.json package-lock.json> ./
+RUN <npm ci>
+
+# 再拷贝源码并构建
+COPY . .
+RUN <npm run build>
+
+# ------------------------- 运行阶段 -------------------------
+FROM <node:20-slim@sha256:...> AS runtime
+
+# 安装运行期所需最小依赖（如需），并创建非 root 用户
+RUN <apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*> \
+    && <groupadd --system app && useradd --system --gid app --home /app app>
+
+WORKDIR /app
+
+# 只拷贝产物与运行时依赖，不拷贝源码与构建缓存
+COPY --from=build --chown=<app:app> /src/<dist> ./<dist>
+COPY --from=build --chown=<app:app> /src/<package.json> ./<package.json>
+COPY --from=build --chown=<app:app> /src/<node_modules> ./<node_modules>
+
+# 非 root 运行
+USER <app>
+
+# 暴露服务端口
+EXPOSE <8080>
+
+# 健康检查（按项目健康端点调整）
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD <node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))">
+
+# 以 exec 形式启动，保证信号能传递给主进程
+ENTRYPOINT ["<node>", "<dist/main.js>"]

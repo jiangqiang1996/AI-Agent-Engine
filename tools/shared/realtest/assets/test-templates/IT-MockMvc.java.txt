@@ -1,0 +1,56 @@
+package <package>;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;   // Boot 3.x 包名；Boot 4 为 ...webmvc.test.autoconfigure
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 官方全上下文集成测试模板（`@SpringBootTest` + `@AutoConfigureMockMvc`），Boot 3 与 4 通用
+ * （`@AutoConfigureMockMvc` 包名按版本不同，见 import 注释）。
+ * 参考：https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html
+ *
+ * 数据库来源：优先官方 Testcontainers / Docker Compose（见对应模板）；否则由技能外部 compose 提供。
+ * `@Transactional` 回滚隔离：MockMvc 与测试同线程，方法结束自动回滚（见 references/test-lifecycle.md）。
+ * Boot 4 依赖：Web 层测试需 spring-boot-starter-webmvc-test（仅 spring-boot-starter-test 不含 WebMvc 测试支持）。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class <Controller>IT {
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    ObjectMapper objectMapper;
+
+    @Test
+    @DisplayName("<需求要点>：<期望行为>")
+    void shouldXxx() throws Exception {
+        // Arrange
+        var body = java.util.Map.of("name", "t-" + java.util.UUID.randomUUID());
+
+        // Act + Assert（一个用例只验一条规则）
+        MvcResult result = mockMvc.perform(post("/api/...")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("000000"))
+                .andReturn();
+
+        // 继续断言关键字段/落库效果
+    }
+}

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+generated/
+
+# Per-project profiles are generated locally (detect_project.py); only the generic
+# template ships with the skill, so the skill stays project-agnostic.
+profiles/*.jsonc
+!profiles/profile.template.jsonc

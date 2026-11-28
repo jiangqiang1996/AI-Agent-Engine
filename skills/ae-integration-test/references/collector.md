@@ -45,6 +45,10 @@
    - Java Spring：`@RequestMapping`、`@GetMapping`、`@PostMapping`、`@PutMapping`、`@DeleteMapping`
    - Node Express：`router.get`、`router.post`、`router.put`、`router.delete`
    - Node Koa：`router.get`、`router.post`
+   - NestJS：`@Controller` + `@Get` / `@Post` / `@Put` / `@Delete` / `@Patch`
+   - FastAPI：`@router.get` / `@router.post` / `@router.put` / `@router.delete`
+   - Go Gin：`router.GET` / `router.POST` / `router.PUT` / `router.DELETE`
+   - Django：`urlpatterns` / `path()` / `ViewSet` 路由
 3. 提取路径、HTTP 方法、请求参数类型和响应类型
 4. 输出结构化接口列表
 
@@ -54,17 +58,17 @@
 
 1. 解析用户描述中的接口信息
 2. 识别 HTTP 方法、路径、参数和预期响应
-3. 对模糊部分向用户确认
+3. 对模糊部分回退到接口实现或接口文档自证；仍无法确定的写入 `plan.json` 的 `unresolved` 段，并用最保守的默认值继续（`method=GET`、无请求体），不阻塞其余步骤
 4. 输出结构化接口列表
 
-无法确定的信息必须向用户确认，不可猜测。
+无法自证的信息不得凭猜测编造，写入 `unresolved` 并说明缺失依据与最保守假设。
 
 ## 来源 3：直接提供
 
 1. 将用户直接提供的接口信息规范化为统一结构
 2. 补充缺失字段：
    - `method` 默认 `GET`
-   - `path` 必填，缺失时询问用户
+   - `path` 缺失时先查接口实现，查不到记入 `unresolved` 并跳过该条接口（不计入通过率）
 3. 输出结构化接口列表
 
 ## 增量更新：Overlay 双层结构
@@ -101,7 +105,7 @@ steps:
 
 ## 约束
 
-- 输出的接口列表必须经过用户确认后才传递给模板组装步骤
+- 输出的接口列表与采集依据一并写入 `ae/integration-test/plan.json`，作为交付证据与假设清单；无法自证的条目标记 `unresolved` 并说明缺失信息
 - 多个来源可组合使用
 - 接口路径以 `/` 开头，不含 BASE_URL 前缀
 - stepId 必须稳定：优先使用 operationId，公式为 `method + "_" + path + "_" + operationId`；无 operationId 时降级为 `method + "_" + path` 并标记 `unstable: true`

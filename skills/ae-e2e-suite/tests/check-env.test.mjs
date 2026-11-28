@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +28,31 @@ function findCheck(payload, name) {
   assert.ok(item, `缺少检查项 ${name}: ${JSON.stringify(payload.checks.map(c => c.name))}`)
   return item
 }
+
+test('未传 --electron-entry 时自动定位构建产物入口（不阻断 ok）', () => {
+  const root = tempRoot()
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'demo' }))
+  writeFileSync(join(root, 'playwright.config.ts'), 'export default {}')
+  mkdirSync(join(root, 'out', 'main'), { recursive: true })
+  writeFileSync(join(root, 'out', 'main', 'index.js'), '')
+  const result = run(['--root', root])
+  const json = parseStdout(result)
+  const entry = json.checks.find((item) => item.name === 'electron-entry')
+  assert.ok(entry, '信息项 electron-entry 恒存在')
+  assert.equal(entry.informational, true)
+  assert.match(entry.detail, /out\/main\/index\.js/)
+})
+
+test('自动定位不到入口时给出可操作提示而非报错', () => {
+  const root = tempRoot()
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'demo' }))
+  writeFileSync(join(root, 'playwright.config.ts'), 'export default {}')
+  const result = run(['--root', root])
+  const json = parseStdout(result)
+  const entry = json.checks.find((item) => item.name === 'electron-entry')
+  assert.equal(entry.informational, true)
+  assert.match(entry.detail, /--electron-entry/)
+})
 
 test('--root <路径> 空格写法被接受并生效', () => {
   const root = tempRoot()

@@ -37,6 +37,20 @@ def is_model_ready(path: Path) -> bool:
         return False
 
 
+def _commit_staging(staging: Path, local_dir: Path) -> None:
+    """把下载暂存目录落成正式目录。
+
+    正式目录已存在但不是完整模型（上次中断留下的空目录/残缺目录）时先清掉，
+    否则 ``Path.replace`` 在目标目录非空时会失败，导致模型永远下载不完。
+    """
+    if local_dir.exists():
+        if is_model_ready(local_dir):
+            shutil.rmtree(staging, ignore_errors=True)
+            return
+        shutil.rmtree(local_dir, ignore_errors=True)
+    staging.replace(local_dir)
+
+
 def _download_model(hf_id: str, local_dir: Path) -> None:
     """下载模型到独立目录，先 ModelScope 后 HuggingFace。"""
     local_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -52,7 +66,7 @@ def _download_model(hf_id: str, local_dir: Path) -> None:
         if downloaded != staging and is_model_ready(downloaded):
             shutil.copytree(downloaded, staging, dirs_exist_ok=True)
         if is_model_ready(staging):
-            staging.replace(local_dir)
+            _commit_staging(staging, local_dir)
             return
     except ImportError:
         print("[tts] modelscope 未安装，跳过")
@@ -67,7 +81,7 @@ def _download_model(hf_id: str, local_dir: Path) -> None:
         print(f"[tts] HuggingFace 下载: {hf_id}")
         hf_download(hf_id, local_dir=str(staging))
         if is_model_ready(staging):
-            staging.replace(local_dir)
+            _commit_staging(staging, local_dir)
             return
     except ImportError:
         print("[tts] huggingface_hub 未安装")

@@ -9,6 +9,7 @@ from .config import find_config_file, load_config, resolve_model_root, resolve_o
 from .constants import MODEL_REGISTRY
 from .model_store import is_model_ready
 from .paths import SKILL_SLUG, artifact_dir
+from .quantization import QUANTIZATIONS, backend_version, is_backend_available
 
 
 def _module_version(name: str) -> str | None:
@@ -21,9 +22,12 @@ def _module_version(name: str) -> str | None:
 
 def _dir_size(path: Path) -> str:
     total = 0
-    for f in path.rglob("*"):
-        if f.is_file():
-            total += f.stat().st_size
+    try:
+        for f in path.rglob("*"):
+            if f.is_file():
+                total += f.stat().st_size
+    except OSError:
+        return "-"
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if total < 1024 or unit == "TB":
             return f"{total:.1f}{unit}"
@@ -44,6 +48,27 @@ def collect_env_report() -> dict:
         "artifact_dir": str(artifact_dir()),
         "output_dir": str(resolve_output_dir()),
     }
+
+    models = []
+    for key, info in MODEL_REGISTRY.items():
+        p = model_root / info["default_dir"]
+        ready = is_model_ready(p)
+        models.append({
+            "key": key,
+            "path": str(p),
+            "ready": ready,
+            "size": _dir_size(p) if ready else "-",
+        })
+    report["models"] = models
+    backends: dict[str, dict] = {}
+    for spec in QUANTIZATIONS.values():
+        if spec.backend == "none" or spec.backend in backends:
+            continue
+        backends[spec.backend] = {
+            "installed": is_backend_available(spec.backend),
+            "version": backend_version(spec.backend),
+        }
+    report["quantization_backends"] = backends
 
     try:
         import torch
@@ -82,16 +107,6 @@ def collect_env_report() -> dict:
             + "，将回退 CPU 运行"
         )
 
-    models = []
-    for key, info in MODEL_REGISTRY.items():
-        p = model_root / info["default_dir"]
-        models.append({
-            "key": key,
-            "path": str(p),
-            "ready": is_model_ready(p),
-            "size": _dir_size(p) if is_model_ready(p) else "-",
-        })
-    report["models"] = models
     return report
 
 
@@ -126,6 +141,13 @@ def print_env_report() -> dict:
         print(f"模型 [{m['key']:<18}] {'已就绪 ' + m['size'] if m['ready'] else '未下载'}  "
               f"{m['path']}")
     print("-" * 62)
+    if "quantization_backends" in r:
+        parts = [
+            f"{name}{' ' + info['version'] if info['version'] else ''}"
+            if info["installed"] else f"{name}(未安装)"
+            for name, info in r["quantization_backends"].items()
+        ]
+        print(f"量化后端      : {', '.join(parts)}")
     print(f"结论          : {r['verdict']}")
     print("=" * 62)
     return r

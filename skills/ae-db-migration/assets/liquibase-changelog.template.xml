@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  表结构变更 changelog 模板（Liquibase）
+  说明：
+    - changeSet 的 id 唯一且不可变，发布后不再修改内容，如需修正请新增 changeSet。
+    - 用 preConditions 保护结构变更，重复执行时安全（配合 onFail="MARK_RAN"）。
+    - 用 rollback 提供回滚；不可逆变更加 <comment> 显式声明。
+    - 跨引擎差异用 <preConditions onFail="MARK_RAN"> 中的 dbms 或 changeSet 的 dbms 属性隔离。
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- 示例：expand —— 新增可空列（快、向前兼容） -->
+    <changeSet id="20260101-01-add-status-column" author="ae-skills">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="orders" columnName="status"/>
+            </not>
+        </preConditions>
+        <comment>为订单表新增可空 status 列，后续版本回填后再加约束</comment>
+        <addColumn tableName="orders">
+            <column name="status" type="varchar(32)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="orders" columnName="status"/>
+        </rollback>
+    </changeSet>
+
+    <!-- 示例：migrate —— 分批回填（回填逻辑建议放应用或专用脚本，这里仅示意小批量） -->
+    <changeSet id="20260101-02-backfill-status" author="ae-skills">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="orders" columnName="status"/>
+        </preConditions>
+        <comment>回填历史行 status 默认值；大表请改用分批订正脚本</comment>
+        <update tableName="orders">
+            <column name="status" value="pending"/>
+            <where>status IS NULL</where>
+        </update>
+        <!-- 回填类变更通常不可逆；此处声明以便评审 -->
+        <rollback>
+            <comment>不可逆：回填会覆盖 NULL，无法还原原始 NULL 分布</comment>
+        </rollback>
+    </changeSet>
+
+    <!-- 示例：contract —— 加约束（回填完成后） -->
+    <changeSet id="20260101-03-status-not-null" author="ae-skills">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="orders" columnName="status"/>
+        </preConditions>
+        <comment>回填完成后加非空约束；大表请评估锁与耗时</comment>
+        <addNotNullConstraint tableName="orders" columnName="status" columnDataType="varchar(32)"/>
+        <rollback>
+            <dropNotNullConstraint tableName="orders" columnName="status" columnDataType="varchar(32)"/>
+        </rollback>
+    </changeSet>
+
+    <!-- 示例：按查询模式加索引；大表请改用在线 / 并发建索引 -->
+    <changeSet id="20260101-04-idx-orders-status" author="ae-skills">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="orders"/>
+        </preConditions>
+        <comment>服务「按状态 + 创建时间」的列表查询</comment>
+        <createIndex tableName="orders" indexName="idx_orders_status_created_at">
+            <column name="status"/>
+            <column name="created_at"/>
+        </createIndex>
+        <rollback>
+            <dropIndex tableName="orders" indexName="idx_orders_status_created_at"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

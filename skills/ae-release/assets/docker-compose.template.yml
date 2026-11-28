@@ -1,0 +1,68 @@
+# Compose 编排模板（本地 / 单机多服务）
+# 用法：把 <...> 占位符替换成项目真源。
+# 要点：镜像用不可变版本坐标 / 健康检查就绪判定 / 敏感值走运行时 Secret / 资源限制。
+
+version: "3.9"
+
+services:
+  <app>:
+    # 生产部署请用不可变版本坐标或 digest，不要用浮动标签
+    image: <registry.example.com>/<app>:<1.4.0>
+    # 本地开发可用 build 覆盖（生产请注释掉）
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "<8080>:8080"
+    # 非敏感配置走 env_file；敏感值走运行时 Secret / 环境变量注入
+    env_file:
+      - <./config/<env>.env>
+    environment:
+      NODE_ENV: <production>
+      # 敏感值不写在这里，改由编排平台的 Secret 注入
+      # DEPLOY_TOKEN: ${DEPLOY_TOKEN}
+    healthcheck:
+      test: ["CMD", "<健康检查命令>"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "<1.0>"
+          memory: <512M>
+        reservations:
+          cpus: "<0.25>"
+          memory: <256M>
+    depends_on:
+      <db>:
+        condition: service_healthy
+    volumes:
+      # 数据与配置分离，回滚时只换镜像不动数据
+      - <app-data>:/app/data
+
+  <db>:
+    image: <postgres:16-alpine@sha256:...>
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: <app>
+      POSTGRES_USER: <app>
+      # 密码不写死，走 Secret 文件 / 环境变量
+    healthcheck:
+      test: ["CMD-SHELL", "<pg_isready -U app>"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - <db-data>:/var/lib/postgresql/data
+
+volumes:
+  <app-data>:
+  <db-data>:
+
+# 秘密示例（按平台调整；真实值不写进本文件）
+# secrets:
+#   deploy_token:
+#     external: true

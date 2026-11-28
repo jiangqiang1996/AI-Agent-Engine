@@ -31,7 +31,10 @@ from .paths import (
 CONFIG_FILE_NAME = "ae.jsonc"
 
 # 配置文件里本技能支持的字段
-CONFIG_FIELDS = ("modelRoot", "outputDir", "device", "dtype", "attnImpl")
+CONFIG_FIELDS = (
+    "modelRoot", "outputDir", "modelVersion", "device", "dtype",
+    "attnImpl", "quantization",
+)
 
 
 def _strip_jsonc(text: str) -> str:
@@ -154,6 +157,11 @@ def resolve_default_output(cwd: str | Path | None = None) -> Path:
     return resolve_output_dir(cwd) / default_output_path(cwd).name
 
 
+def resolve_model_version(cwd: str | Path | None = None) -> str | None:
+    """持久化模型版本；未配置时返回 None（CLI 必须提示用户选择）。"""
+    return _setting("modelVersion", "MODEL_VERSION", cwd) or None
+
+
 def resolve_device_setting(cwd: str | Path | None = None) -> str:
     """默认设备（auto / cuda:N / cpu）——读配置文件与环境变量。
 
@@ -173,3 +181,8 @@ def resolve_dtype_setting(cwd: str | Path | None = None) -> str:
 def resolve_attn_impl(cwd: str | Path | None = None) -> str:
     """默认注意力实现（auto / sdpa / flash_attention_2 / eager / flex_attention）。"""
     return _setting("attnImpl", "ATTN_IMPL", cwd) or "auto"
+
+
+def resolve_quantization_setting(cwd: str | Path | None = None) -> str:
+    """默认量化方式（none / torchao-* / bnb-* / quanto-* / hqq-*）。"""
+    return _setting("quantization", "QUANTIZATION", cwd) or "none"
