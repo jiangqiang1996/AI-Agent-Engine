@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url'
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT = join(SKILL_DIR, 'scripts', 'check-env.mjs')
 
-function run(args) {
-  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' })
+function run(args, options = {}) {
+  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', ...options })
 }
 
 function tempRoot() {
@@ -205,6 +205,179 @@ test('信息项不计入 ok 判定，硬性项失败时 ok=false', () => {
     // 空目录缺 Playwright 依赖与配置 → 硬性项失败
     assert.equal(payload.ok, false)
     assert.equal(findCheck(payload, 'playwright-dep').ok, false)
+    assert.match(findCheck(payload, 'e2e-layout').detail, /未发现既有 e2e 目录/)
+    assert.match(findCheck(payload, 'artifacts').detail, /未发现产物目录/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('playwright-dep：dependencies 里的 @playwright/test 同样认', () => {
+  const root = tempRoot()
+  try {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { '@playwright/test': '1.51.0' } }))
+    const item = findCheck(parseStdout(run([`--root=${root}`])), 'playwright-dep')
+    assert.equal(item.ok, true)
+    assert.ok(item.detail.includes('1.51.0'), item.detail)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('playwright-dep：package.json 坏 JSON 时说明解析失败', () => {
+  const root = tempRoot()
+  try {
+    writeFileSync(join(root, 'package.json'), '{ 坏 JSON')
+    const item = findCheck(parseStdout(run([`--root=${root}`])), 'playwright-dep')
+    assert.equal(item.ok, false)
+    assert.ok(item.detail.includes('解析失败'), item.detail)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('--config 指向已存在的自定义配置文件时通过', () => {
+  const root = tempRoot()
+  try {
+    writeFileSync(join(root, 'custom.config.ts'), 'export default {}')
+    const item = findCheck(parseStdout(run([`--root=${root}`, '--config', 'custom.config.ts'])), 'config')
+    assert.equal(item.ok, true)
+    assert.equal(item.detail, resolve(root, 'custom.config.ts'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('--root 支持相对路径（按子进程 cwd 解析）', () => {
+  const root = tempRoot()
+  try {
+    mkdirSync(join(root, 'proj'))
+    const r = run(['--root', 'proj'], { cwd: root })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(parseStdout(r).root, resolve(root, 'proj'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('browsers：bundled 目录只统计浏览器包，ffmpeg 等辅助组件不算', () => {
+  const root = tempRoot()
+  const browsers = tempRoot()
+  try {
+    mkdirSync(join(browsers, 'ffmpeg-1006'))
+    mkdirSync(join(browsers, 'chromium-1200'))
+    mkdirSync(join(browsers, 'webkit-2100'))
+    const r = run([`--root=${root}`], { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers } })
+    const item = findCheck(parseStdout(r), 'browsers')
+    assert.equal(item.ok, true)
+    assert.ok(item.detail.includes('chromium-1200'), item.detail)
+    assert.ok(item.detail.includes('webkit-2100'), item.detail)
+    assert.ok(!item.detail.includes('ffmpeg'), '辅助组件不能算浏览器包')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(browsers, { recursive: true, force: true })
+  }
+})
+
+test('browsers：只有辅助组件且无本机浏览器可复用时给出安装提示', { skip: process.platform !== 'win32' ? '仅在 Windows 上可确定地清空浏览器候选' : undefined }, () => {
+  const root = tempRoot()
+  const browsers = tempRoot()
+  const empty = tempRoot()
+  try {
+    mkdirSync(join(browsers, 'ffmpeg-1006'))
+    const env = {
+      ...process.env,
+      PLAYWRIGHT_BROWSERS_PATH: browsers,
+      ProgramFiles: empty,
+      'ProgramFiles(x86)': empty,
+      LocalAppData: empty,
+      PATH: '',
+    }
+    const payload = parseStdout(run([`--root=${root}`], { env }))
+    const item = findCheck(payload, 'browsers')
+    assert.equal(item.ok, false)
+    assert.ok(item.detail.includes('ffmpeg'), item.detail)
+    assert.ok(item.detail.includes('playwright install'), item.detail)
+    assert.ok(findCheck(payload, 'system-browser').detail.includes('未发现本机'), payload.checks)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(browsers, { recursive: true, force: true })
+    rmSync(empty, { recursive: true, force: true })
+  }
+})
+
+test('electron 目标：显式入口存在即通过，browsers 降为信息项', () => {
+  const root = tempRoot()
+  try {
+    mkdirSync(join(root, 'out', 'main'), { recursive: true })
+    writeFileSync(join(root, 'out', 'main', 'index.js'), '')
+    const payload = parseStdout(run([`--root=${root}`, '--electron-entry=out/main/index.js']))
+    assert.equal(findCheck(payload, 'electron-entry').ok, true)
+    assert.equal(findCheck(payload, 'browsers').informational, true)
+    assert.match(findCheck(payload, 'browsers').detail, /electron 目标非必需/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('electron-entry：package.json 的 main 也参与自动定位', () => {
+  const root = tempRoot()
+  try {
+    mkdirSync(join(root, 'electron'), { recursive: true })
+    writeFileSync(join(root, 'electron', 'main.js'), '')
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ main: 'electron/main.js' }))
+    const item = findCheck(parseStdout(run([`--root=${root}`])), 'electron-entry')
+    assert.equal(item.informational, true)
+    assert.ok(item.detail.includes('electron/main.js'), item.detail)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('e2e-layout：勘察 helpers / fixtures / golden / global-setup / spec 数与配置文件', () => {
+  const root = tempRoot()
+  try {
+    const dir = join(root, 'pkg', 'tests', 'e2e')
+    for (const sub of ['helpers', 'fixtures', 'golden']) mkdirSync(join(dir, sub), { recursive: true })
+    for (const file of ['login.spec.ts', 'home.test.ts', 'global-setup.ts', 'playwright.ci.config.ts']) {
+      writeFileSync(join(dir, file), '')
+    }
+    const detail = findCheck(parseStdout(run([`--root=${root}`])), 'e2e-layout').detail
+    assert.ok(detail.includes('pkg/tests/e2e/'), detail)
+    for (const part of ['2 spec', 'helpers/', 'fixtures/', 'golden/', 'global-setup', 'playwright.ci.config.ts']) {
+      assert.ok(detail.includes(part), `缺少 ${part}: ${detail}`)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('artifacts：根级与 e2e 目录内的产物目录都被列出', () => {
+  const root = tempRoot()
+  try {
+    for (const name of ['test-results', 'playwright-report', 'coverage']) mkdirSync(join(root, name), { recursive: true })
+    mkdirSync(join(root, 'playwright', '.auth'), { recursive: true })
+    mkdirSync(join(root, 'tests', 'e2e', 'reports'), { recursive: true })
+    mkdirSync(join(root, 'tests', 'e2e', 'golden'), { recursive: true })
+    const detail = findCheck(parseStdout(run([`--root=${root}`])), 'artifacts').detail
+    for (const part of ['test-results/（根级）', 'playwright-report/（根级）', 'coverage/（根级）', 'playwright/.auth/（根级）', 'tests/e2e/reports/', 'tests/e2e/golden/']) {
+      assert.ok(detail.includes(part), `缺少 ${part}: ${detail}`)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('vitest-configs：根目录的 vitest 配置全部列出', () => {
+  const root = tempRoot()
+  try {
+    writeFileSync(join(root, 'vitest.config.ts'), '')
+    writeFileSync(join(root, 'vitest.node.config.mjs'), '')
+    writeFileSync(join(root, 'vite.config.ts'), '')
+    const detail = findCheck(parseStdout(run([`--root=${root}`])), 'vitest-configs').detail
+    assert.ok(detail.includes('vitest.config.ts'), detail)
+    assert.ok(detail.includes('vitest.node.config.mjs'), detail)
+    assert.ok(!detail.includes('vite.config.ts'), detail)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
