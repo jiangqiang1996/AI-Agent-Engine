@@ -13,6 +13,9 @@
 
 每个需求工作区自带一份可运行编辑器 `<工作区>/.editor/`，它只服务所在工作区（父目录），不需要额外配置文件。
 
+`dist/` 下的页面、目录、压缩包与设计图都只由构建 / 打包生成：**禁止直接修改**。发现产物有问题时，
+改真源（`spec.json`、`docs/`、`assets/`、`catalog/`、编辑器模板）后重新 `npm run build` / `bundle`。
+
 ```jsonc
 // spec.json —— 目录与结构（不内嵌正文）
 {
@@ -286,6 +289,7 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
         spec.html               自包含只读页面
         spec.json               导出目录
         <标题>-<日期>.zip        交付包（按需）
+        prototype-html/         多页面 HTML 原型工程（每页一份 HTML + 公共 CSS/JS + 素材）
 ```
 
 - 内置目录：编辑器模板 `assets/editor-template/catalog/*.js`，随 `<工作区>/.editor/` 一起分发。
@@ -293,3 +297,15 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 - 新增组件：`node scripts/spec.mjs component --id <id> --label <名称> --date … --name …`，
   或在编辑器组件库底部展开「＋ 新建自定义组件」内联表单。
 - 契约与覆盖规则见 `references/catalog.md`。
+
+## 原型工程导出（prototype-html）
+
+`npm run prototype` / `node scripts/spec.mjs prototype` 把原型导出为**可双击打开的多页面 HTML 工程**：
+
+- 每个原型页一份 `pages/<id>.html`；每份文档内联当前页 + 全部叠加页，整页跳转是真实文件跳转。
+- 公共资源分文件：`assets/css/*.css`、`assets/js/{pages,runtime,main}.js`、`dist/prototype-html/assets/images/`。
+- 经典脚本（非 ES module），因此 `file://` 双击即可运行，不需要构建或本地服务。
+- 运行时与 `spec.html` 共用同一个函数源，只多一个可选的 `adapter`（文档外跳转 / 空历史返回）。
+- 只导出原型：文档正文与批注仍在 `spec.html` / 交付包里。
+
+工程结构、二次开发方式与已知边界见 `references/prototype-export.md`。

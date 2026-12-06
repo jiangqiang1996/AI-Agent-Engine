@@ -350,6 +350,8 @@ test('导出页运行时是真实可编译函数，自动预览不触发真实�
   assert.match(source, /pageByName/, '按页面名索引跳转目标')
   assert.match(source, /function linkBelowPoint/, '热区被点击时应先看它下面真正盖着的语义目标')
   assert.match(source, /elementsFromPoint/, '用命中测试判断热区下方的元素')
+  assert.match(source, /function hotspotByText/, '热区错位时按点击处的文字找回对应热区')
+  assert.match(source, /function textBelowPoint/, '读取点击点下方最内层的直接文字')
   assert.match(source, /function activateControl/, '菜单 / 按钮 / 页签应统一走 activateControl')
   assert.match(source, /data-ctrl/, '控件由 data-ctrl 标记')
   assert.match(source, /data-ctrl-panel/, '展开 / 互斥控件应能切换受控面板')

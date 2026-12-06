@@ -33,7 +33,7 @@ const emit = defineEmits([
   'zoom-in', 'zoom-out', 'fit', 'zoom-set',
   'undo', 'redo', 'group', 'ungroup', 'copy-page', 'paste-page', 'copy', 'cut', 'paste',
   'toggle-help', 'save', 'view-change',
-  'preview', 'export-bundle', 'export-png', 'export-svg',
+  'preview', 'export-bundle', 'export-prototype', 'export-png', 'export-svg',
 ])
 
 const isPrototype = computed(() => props.view === 'prototype')
@@ -199,6 +199,9 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
         导出交付包
       </button>
       <template v-if="isPrototype">
+        <button title="导出可双击打开、可二次开发的多页面 HTML 原型工程（zip）" @click="emit('export-prototype')">
+          导出原型工程
+        </button>
         <button @click="emit('export-png')">导出 PNG</button>
         <button @click="emit('export-svg')">导出 SVG</button>
       </template>

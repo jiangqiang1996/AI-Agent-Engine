@@ -5,6 +5,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 import { runExport } from './lib/bundle.mjs'
+import { runPrototypeExport } from './lib/prototype-project.mjs'
 import { BUILTIN_CATALOG_DIR } from './lib/locate.mjs'
 import { inlineSpecImages, isSafeCatalogFile, loadCatalog, makeSkeleton, mimeForFile } from './lib/model.mjs'
 import { readWorkspaceSpec, writeWorkspaceSpec } from './lib/docs.mjs'
@@ -191,6 +192,22 @@ function apiPlugin() {
             const result = await runExport({ workspace })
             send(res, 200, result.buffer, 'application/zip', {
               'Content-Disposition': `attachment; filename="${encodeURIComponent(result.fileName)}"`,
+            })
+            return
+          }
+
+          if (path === '/api/export-prototype') {
+            const result = await runPrototypeExport({ workspace })
+            if (!result.ok) {
+              send(res, 409, {
+                ok: false,
+                error: '检查未通过：先修复渲染问题、缺失素材 / 文档与阻断项',
+                warnings: result.warnings.slice(0, 20),
+              })
+              return
+            }
+            send(res, 200, result.zip, 'application/zip', {
+              'Content-Disposition': `attachment; filename="${encodeURIComponent(result.zipName)}"`,
             })
             return
           }

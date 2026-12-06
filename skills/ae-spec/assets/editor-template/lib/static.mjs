@@ -60,6 +60,49 @@ function renderPageElements(page, annotationsByTarget, catalog, pageIndex) {
   }).join('')
 }
 
+/**
+ * 原型栏：页面页签 + 返回 / 重置 / 全屏。
+ * @param {object[]} pages
+ * @param {{indexHref?:string, fullscreenButton?:boolean}} [options]
+ */
+export function renderProtoBar(pages, options = {}) {
+  const tabs = pages
+    .map((page) => `<button class="proto-tab" data-goto="${escapeHtml(page.id)}">${escapeHtml(page.name || page.id)}</button>`)
+    .join('')
+  return [
+    '<div class="proto-bar">',
+    '<span class="proto-label">原型</span>',
+    `<div class="proto-tabs">${tabs}</div>`,
+    '<button class="proto-btn" data-proto-back>← 返回</button>',
+    '<button class="proto-btn" data-proto-reset>重置</button>',
+    '<button class="proto-btn" data-proto-fs-exit hidden>退出全屏</button>',
+    options.indexHref ? `<a class="proto-btn" href="${escapeHtml(options.indexHref)}">页面索引</a>` : '',
+    options.fullscreenButton ? '<button class="proto-btn" id="btn-fullscreen" type="button">全屏预览</button>' : '',
+    `<span class="proto-count">${pages.length} 页</span>`,
+    '</div>',
+  ].join('')
+}
+
+/**
+ * 单个页面的原型 DOM（含弹层呈现方式）。
+ * @param {object} page
+ * @param {Map<string,object[]>} annotationsByTarget
+ * @param {Map<string,object>|object[]} catalog
+ * @param {{id:string,name:string}[]} pageIndex
+ */
+export function renderPageMarkup(page, annotationsByTarget, catalog, pageIndex) {
+  const present = normalizePresent(page.present)
+  const stacked = present !== 'page'
+  const w = Math.round(Number(page.width) || 1440)
+  const h = Math.round(Number(page.height) || 900)
+  // 弹窗按设计尺寸显示；抽屉保持整页高度、只锁宽度
+  const sizeStyle = stacked ? `width:${w}px;${present === 'modal' ? `height:${h}px;` : ''}` : ''
+  const innerStyle = sizeStyle ? ` style="${sizeStyle}background:${escapeHtml(pageBackground(page))}"` : ''
+  // 叠加页的外层只做遮罩：底色写在内容层，避免外层背景盖住遮罩与底层页
+  const outerBackground = stacked ? '' : `background:${escapeHtml(pageBackground(page))}`
+  return `<div class="proto-page" data-page="${escapeHtml(page.id)}" data-present="${escapeHtml(present)}" data-theme="${pageTheme(page)}" data-overlay="${stacked ? 'true' : 'false'}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;${outerBackground}"><div class="page-inner"${innerStyle}>${renderPageElements(page, annotationsByTarget, catalog, pageIndex)}</div>${renderPins(page.id, annotationsByTarget)}</div>`
+}
+
 function renderPrototype(spec, annotationsByTarget, catalog) {
   const pages = prototypePages(spec)
   if (!pages.length) return ''
@@ -67,31 +110,10 @@ function renderPrototype(spec, annotationsByTarget, catalog) {
   const startPageId = findPage(spec, spec.prototype && spec.prototype.startPageId)
     ? spec.prototype.startPageId
     : pages[0].id
-  const tabs = pages
-    .map((page) => `<button class="proto-tab" data-goto="${escapeHtml(page.id)}">${escapeHtml(page.name || page.id)}</button>`)
-    .join('')
-  const pageHtml = pages.map((page) => {
-    const present = normalizePresent(page.present)
-    const stacked = present !== 'page'
-    const w = Math.round(Number(page.width) || 1440)
-    const h = Math.round(Number(page.height) || 900)
-    // 弹窗按设计尺寸显示；抽屉保持整页高度、只锁宽度
-    const sizeStyle = stacked ? `width:${w}px;${present === 'modal' ? `height:${h}px;` : ''}` : ''
-    const innerStyle = sizeStyle ? ` style="${sizeStyle}background:${escapeHtml(pageBackground(page))}"` : ''
-    // 叠加页的外层只做遮罩：底色写在内容层，避免外层背景盖住遮罩与底层页
-    const outerBackground = stacked ? '' : `background:${escapeHtml(pageBackground(page))}`
-    return `<div class="proto-page" data-page="${escapeHtml(page.id)}" data-present="${escapeHtml(present)}" data-theme="${pageTheme(page)}" data-overlay="${stacked ? 'true' : 'false'}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;${outerBackground}"><div class="page-inner"${innerStyle}>${renderPageElements(page, annotationsByTarget, catalog, pageIndex)}</div>${renderPins(page.id, annotationsByTarget)}</div>`
-  }).join('')
+  const pageHtml = pages.map((page) => renderPageMarkup(page, annotationsByTarget, catalog, pageIndex)).join('')
   return [
     `<section class="proto" id="proto" data-start="${escapeHtml(startPageId)}">`,
-    '<div class="proto-bar">',
-    '<span class="proto-label">原型</span>',
-    `<div class="proto-tabs">${tabs}</div>`,
-    '<button class="proto-btn" data-proto-back>← 返回</button>',
-    '<button class="proto-btn" data-proto-reset>重置</button>',
-    '<button class="proto-btn" data-proto-fs-exit hidden>退出全屏</button>',
-    `<span class="proto-count">${pages.length} 页</span>`,
-    '</div>',
+    renderProtoBar(pages),
     `<div class="proto-viewport"><div class="proto-fit"><div class="proto-stage">${pageHtml}</div></div></div>`,
     '</section>',
   ].join('')
@@ -115,10 +137,14 @@ function renderAnnotationCard(annotation) {
   ].join('')
 }
 
-const STATIC_STYLE = [
+const BASE_STYLE = [
   ':root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--muted:#6b7280;--line:#e3e6ec;--accent:#3b6ef5;--blocker:#dc2626;--major:#ea8a04;--minor:#6b7280}',
   '*{box-sizing:border-box}',
   'body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}',
+]
+
+/** 文档视图专属样式（大纲 / 正文 / Markdown / 视图栏） */
+const DOC_STYLE = [
   'body.has-viewbar{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}',
   'body.has-viewbar .doc-head,body.has-viewbar .viewbar{flex:0 0 auto}',
   '.doc-head{padding:24px 32px;border-bottom:1px solid var(--line);background:var(--card);position:relative}',
@@ -176,8 +202,16 @@ const STATIC_STYLE = [
   '.md th,.md td{border:1px solid var(--line);padding:6px 8px;text-align:left}',
   '.md th{background:#f2f4f8}',
   'hr{border:0;border-top:1px solid var(--line);margin:16px 0}',
+]
+
+/** 批注图钉与批注栏 */
+const ANNO_STYLE = [
   '.pin{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:9px;color:#fff;font-size:11px;font-weight:700;margin-left:8px;vertical-align:middle;cursor:default;position:relative;z-index:2}',
   '.pin-blocker{background:var(--blocker)}.pin-major{background:var(--major)}.pin-minor{background:var(--minor)}',
+]
+
+/** 原型画布、弹层与全屏 */
+const PROTO_STYLE = [
   '.proto{margin:0 0 36px}',
   '.proto-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;flex:0 0 auto}',
   '.proto-label{font-weight:700;color:var(--accent)}',
@@ -212,6 +246,10 @@ const STATIC_STYLE = [
   '.el{overflow:hidden}',
   '.el.linked{cursor:pointer}',
   '.el.linked:hover{outline:2px solid var(--accent);outline-offset:-2px}',
+]
+
+/** 组件内控件、热区与提示 */
+const CONTROL_STYLE = [
   '.hotspot{position:absolute;z-index:5;cursor:pointer;background:transparent;border:1px dashed transparent}',
   '.hotspot:hover{border-color:var(--accent);background:rgba(59,110,245,.07)}',
   '.ui-ctrl{cursor:pointer;transition:filter .12s ease}',
@@ -221,6 +259,10 @@ const STATIC_STYLE = [
   '.ui-ctrl.ctrl-pulse{filter:brightness(1.22)}',
   '[data-ctrl-panel][hidden]{display:none!important}',
   '.ctrl-hint{position:fixed;z-index:1200;max-width:280px;padding:6px 10px;border-radius:8px;background:rgba(15,23,42,.92);color:#fff;font-size:12px;line-height:1.5;pointer-events:none;box-shadow:0 8px 24px rgba(15,23,42,.28)}',
+]
+
+/** 批注在元素上的高亮 / 图钉定位与批注栏 */
+const ANNO_EXTRA_STYLE = [
   '.el.anno-hl{outline:3px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px rgba(59,110,245,.18)}',
   '.el>.pin{position:absolute;margin:0;transform:translate(-50%,-50%)}',
   '.annos{padding:20px 16px 60px;border-left:1px solid var(--line);height:auto;max-height:100dvh;overflow:auto;position:sticky;top:0;background:var(--card)}',
@@ -238,7 +280,25 @@ const STATIC_STYLE = [
   '.replies{list-style:none;margin:6px 0 0;padding:0}',
   '.reply{border-top:1px dashed var(--line);padding:6px 0;font-size:13px}',
   '.reply-meta{display:block;color:var(--muted);font-size:11px}',
+]
+
+/** 窄屏适配 */
+const RESPONSIVE_STYLE = [
   '@media(max-width:1000px){body.has-viewbar{display:block;height:auto;overflow:auto}.layout,.layout.has-annos{grid-template-columns:1fr}.layout.has-viewbar{display:block;min-height:0}.layout.has-viewbar .doc{display:block;height:auto;overflow:visible}.view-doc{height:auto;overflow:visible;grid-template-columns:1fr}.outline{display:flex;flex-wrap:wrap;gap:4px 6px;padding:10px 12px;position:static;height:auto;max-height:none;border:0}.ol-group{display:flex;flex-wrap:wrap;gap:4px 6px;margin:0;width:100%}.ol-head{width:100%;margin:0 0 2px}.outline a{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin:0;font-size:12px}.annos{position:static;height:auto;max-height:none;border:0}}',
+]
+
+/** 原型工程只需要原型、控件与基础样式 */
+export { BASE_STYLE, CONTROL_STYLE, PROTO_STYLE }
+
+/** 规格只读页：按原顺序拼全集，样式级联与拆分前一致 */
+export const STATIC_STYLE = [
+  ...BASE_STYLE,
+  ...DOC_STYLE,
+  ...ANNO_STYLE,
+  ...PROTO_STYLE,
+  ...CONTROL_STYLE,
+  ...ANNO_EXTRA_STYLE,
+  ...RESPONSIVE_STYLE,
 ].join('\n')
 
 /**

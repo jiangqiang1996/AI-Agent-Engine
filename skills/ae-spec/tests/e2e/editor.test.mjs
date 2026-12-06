@@ -285,8 +285,11 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }))`)
     await new Promise((done) => setTimeout(done, 120))
     await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', ctrlKey: true }))`)
-    await new Promise((done) => setTimeout(done, 1200))
-    const grouped = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
+    // 等组合真正落盘，而不是猜一个固定时间
+    const grouped = await waitSaved(info.workspace.specPath, (data) => {
+      const list = data.prototype?.pages?.[0]?.elements || []
+      return list.length > 0 && list.every((el) => el.groupId)
+    })
     const pageElements = grouped.prototype.pages[0].elements
     const groupIds = new Set(pageElements.map((el) => el.groupId).filter(Boolean))
     assert.equal(groupIds.size, 1, '全选后组合应只产生一个 groupId')
@@ -308,6 +311,32 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
       1,
       '新页内部仍保持一个组合',
     )
+
+    // 10.5) 设计图导出：独立 SVG 也要带上画布基础样式与字体，并去掉编辑器装饰
+    const designExport = await browser.evaluate(`
+      (() => {
+        window.__design = null;
+        window.__designName = '';
+        const origCreate = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => { blob.text().then((t) => { window.__design = t }); return origCreate(blob) };
+        const origClick = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          window.__designName = this.download;
+          HTMLAnchorElement.prototype.click = origClick;
+        };
+        const btn = [...document.querySelectorAll('.topbar-tools button')].find(b => b.textContent.trim() === '导出 SVG');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()
+    `)
+    assert.equal(designExport, true, '原型视图应能导出 SVG')
+    await waitFor(async () => await browser.evaluate('!!window.__design'), { timeout: 15000 })
+    const designSvg = await browser.evaluate('window.__design')
+    assert.match(designSvg, /\.el\{position:absolute\}/, '设计图应保留元素绝对定位')
+    assert.match(designSvg, /font:14px\/1\.5/, '设计图应保留页面字体')
+    assert.ok(!designSvg.includes('class="hotspot"'), '设计图不应包含热区')
+    assert.ok(!designSvg.includes('resize-handle'), '设计图不应包含缩放手柄')
 
     // 11) 文档视图：Markdown 编辑、预览与实时写回
     const switched = await browser.evaluate(`

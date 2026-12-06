@@ -1,10 +1,10 @@
 ---
 name: ae-spec
-description: 把需求、追问结论或粗略描述变成可在浏览器实时编辑的需求规格：文档一章一份 Markdown（目录存 spec.json），Vue 3 设计画布拖拽组件、就地改字、多页面原型与跳转、规则标注与批注，导出可双击离线打开的自包含 HTML 与 PNG/SVG 设计图。适用于：需求规格、需求文档、需求画布、可编辑需求页、原型画布、多页面原型、页面跳转、交互原型、拖拽组件、就地编辑、移动端/大屏分辨率、图表、页面规则标注、页面批注、批注闭环、spec.json、Markdown 文档、Mermaid 图、导出 HTML、导出 PNG/SVG。触发词：requirement spec、spec document、spec canvas、multi-page prototype、page navigation、editable requirement page、drag and drop components、inline text editing、interactive HTML prototype、Markdown documents、Mermaid diagram、design image export、npm run dev。
-compatibility: 需要 Node.js 20+ 与 npm 10+：每个需求工作区自带一份可运行的 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 自包含，双击即可离线打开。
+description: 把需求、追问结论或粗略描述变成可在浏览器实时编辑的需求规格：文档一章一份 Markdown（目录存 spec.json），Vue 3 设计画布拖拽组件、就地改字、多页面原型与跳转、规则标注与批注，导出可双击离线打开的自包含 HTML、多页面 HTML 原型工程与 PNG/SVG 设计图。适用于：需求规格、需求文档、需求画布、可编辑需求页、原型画布、多页面原型、页面跳转、交互原型、拖拽组件、就地编辑、移动端/大屏分辨率、图表、页面规则标注、页面批注、批注闭环、spec.json、Markdown 文档、Mermaid 图、导出 HTML、导出 PNG/SVG、导出原型工程、多页面 HTML 原型工程。触发词：requirement spec、spec document、spec canvas、multi-page prototype、page navigation、editable requirement page、drag and drop components、inline text editing、interactive HTML prototype、prototype project export、Markdown documents、Mermaid diagram、design image export、npm run dev。
+compatibility: 需要 Node.js 20+ 与 npm 10+：每个需求工作区自带一份可运行的 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 与多页面原型工程都自包含，双击即可离线打开。
 metadata:
   author: ae-skills
-  version: 3.2.0
+  version: 3.3.0
   ae-group: 需求与设计
 ---
 
@@ -62,6 +62,7 @@ metadata:
       dist/spec.html                自包含只读页（原型 + 文档 + 批注 + 图片全部内嵌）
       dist/spec.json                导出目录（与 spec.json 同构，不含正文）
       dist/<标题>-<日期>.zip        交付包（spec.html + spec.json + docs/ + assets/ + catalog/ + README）
+      dist/prototype-html/          多页面 HTML 原型工程（每页一份 HTML + 公共 CSS/JS + 素材，双击即开）
 ```
 
 | 形态 | 入口 | 特征 |
@@ -69,6 +70,7 @@ metadata:
 | 编辑器 | `node scripts/spec.mjs editor --date … --name … [--from <date>/<需求名>]` | 在工作区内生成 / 复用 `<工作区>/.editor/`；缺省继承最近一个需求，`--force` 重新播种 |
 | 只读页 | `npm run build`（在 `.editor/` 下） | `dist/spec.html` 单文件自包含，双击即可离线查看 |
 | 交付包 | 编辑器「导出交付包」或 `node scripts/spec.mjs bundle` | 只读页 + 可再编辑真源 |
+| 原型工程 | 编辑器「导出原型工程」或 `node scripts/spec.mjs prototype` | 多页面 HTML 工程：每页一份文件、公共 CSS/JS、双击即开、可二次开发 |
 | 设计图 | 画布「导出 PNG / SVG」 | 当前页面真实 DOM 渲染为图片 |
 
 ## 执行流程
@@ -135,7 +137,10 @@ node <技能目录>/scripts/spec.mjs bundle --date <date> --name <name>   # 需�
 - `spec.html` 直接双击打开：文档正文、原型、批注、Mermaid SVG 与图片都已内嵌，不需要本地服务。
 - `bundle` 产出 `dist/<标题>-<日期>.zip`：`spec.html` + `spec.json` + `docs/` + `assets/` + `catalog/` + `README.md`。
 - 编辑器顶部「导出交付包」走同一条构建 + 打包逻辑，用户可随时自助下载。
-- 画布「导出 PNG / SVG」把当前页面按页面分辨率导出为设计图。
+- 原型视图「导出原型工程」产出 `dist/prototype-html/`：每页一份 HTML，整页跳转是真实文件跳转，
+  弹窗 / 抽屉在页面内叠加；也可在 `.editor/` 下 `npm run prototype`，或项目根
+  `node scripts/spec.mjs prototype --date … --name …`。
+- 画布「导出 PNG / SVG」把当前页面按页面分辨率导出为设计图：带上页面字体与画布基础样式、清掉编辑器装饰、图片内联，独立打开不丢样式。
 
 ### 阶段 6：批注闭环
 
@@ -150,6 +155,7 @@ node <技能目录>/scripts/spec.mjs bundle --date <date> --name <name>   # 需�
 node scripts/spec.mjs editor    --date YYYYMMDD --name <需求名> [--from <date>/<需求名>] [--force]
 node scripts/spec.mjs check     --date YYYYMMDD --name <需求名>
 node scripts/spec.mjs build     --date YYYYMMDD --name <需求名>
+node scripts/spec.mjs prototype --date YYYYMMDD --name <需求名>
 node scripts/spec.mjs bundle    --date YYYYMMDD --name <需求名>
 node scripts/spec.mjs component --id <组件id> --label <显示名> --date YYYYMMDD --name <需求名>
 node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印真实目录，不依赖手写清单
@@ -157,7 +163,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 
 - `editor` 重复执行 = 复用工作区内的编辑器；`--force` 才重新播种（不动任何内容产物）。
   `--from` 指定继承来源，缺省继承最近一个需求工作区的编辑器；都没有时用技能模板。
-- `build` / `bundle` 失败时退出码非零且不写产物。
+- `build` / `prototype` / `bundle` 失败时退出码非零且不写产物。
 
 ## 实现要求
 
@@ -184,6 +190,11 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
     框架、无文字装饰与同一 `groupId` 的有意叠放除外。
 16. **视图分流**：文档视图只保留撤销 / 重做 / 保存 / 导出 / 快捷键；页面页签、呈现、底色、分辨率与画布操作只在原型视图出现。
 17. **一步到位**：不保留旧字段与新字段并存，不留 TODO / 占位段；不提供产物迁移或旧格式兼容路径。
+18. **原型工程可二次开发**：`dist/prototype-html/` 每页一份 HTML、公共 CSS/JS 分文件、经典脚本双击即开；
+    整页跳转是真实文件跳转，弹窗 / 抽屉在文档内叠加；运行时应与 `spec.html` 共用同一函数源，不得复制行为。
+18. **禁止直改产物**：`dist/spec.html`、`dist/spec.json`、`dist/*.zip` 与导出的 PNG / SVG 设计图都是构建产物，
+    任何情况下不得手工编辑、打补丁、解包改内容或覆盖；要改就改真源（`spec.json`、`docs/`、`assets/`、`catalog/`、
+    编辑器模板）后重新 `npm run build` / `bundle`。
 
 ## 输出位置约束
 
@@ -192,6 +203,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - 需求来源目录、技能安装目录、临时目录都**只作为读取输入**，一律不得当作产物根。
 - 调用 `scripts/spec.mjs` 时始终在 `<cwd>` 下执行；只用 `--date` / `--name` 指定工作区。
 - **生成后不得搬运、复制或迁移产物**；落点不对时，在正确的 `<cwd>` 下重新生成。
+- **构建产物只读**：`dist/` 下的页面、目录与压缩包只由构建 / 打包生成；发现问题回到真源修改后重新构建，禁止直接改产物。
 
 ## 产物与日志
 
@@ -204,6 +216,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 | `<工作区>/dist/spec.html` | **自包含只读页**：原型 + 文档正文 + 批注 + 图片，双击即开 |
 | `<工作区>/dist/spec.json` | 导出目录（与工作区同构，不含正文） |
 | `<工作区>/dist/<标题>-<日期>.zip` | 交付包 |
+| `<工作区>/dist/prototype-html/` | 多页面 HTML 原型工程（每页一份 HTML + 公共 CSS/JS + 素材） |
 | `<工作区>/.editor/` | 需求级编辑器（可运行；从上一需求继承，独立演进） |
 | `ae/logs/spec/` | 日志 |
 
@@ -223,6 +236,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - 编辑器使用与本地 API：[references/editor-guide.md](references/editor-guide.md)
 - 目录模块契约与扩展：[references/catalog.md](references/catalog.md)
 - 批注规则：[references/annotation-rules.md](references/annotation-rules.md)
+- 多页面原型工程：[references/prototype-export.md](references/prototype-export.md)
 
 ## 安全边界
 
@@ -261,8 +275,12 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - [ ] `npm run check` 只读、退出码为 0（渲染与素材问题清零），不产生 `dist/`。
 - [ ] `npm run build` 检查通过才产出 `dist/spec.html` + `dist/spec.json`；失败时不写任何产物。
 - [ ] `spec.html` **双击即可离线打开**，不依赖本地服务；不出现外部请求。
-- [ ] 编辑器「预览导出」用当前内存内容渲染只读页：不写产物、图片内联、从当前页起步；原型内显式跳转 / 热区可交互，与页面名一致的文字（如左侧菜单项）点击可跳到对应页面。
+- [ ] 「导出原型工程」产出 `dist/prototype-html/`：每页一份 HTML、公共 CSS/JS、素材齐全，双击任意页面可开。
+- [ ] 多页面工程里整页跳转打开对应文件；弹窗 / 抽屉在页面内叠加，返回与关闭行为与 `spec.html` 一致。
+- [ ] 原型工程不出现本机绝对路径；检查未通过时不写产物。
+- [ ] 编辑器「预览导出」用当前内存内容渲染只读页：不写产物、图片内联、从当前页起步；原型内显式跳转 / 热区可交互，与页面名一致的文字（如左侧菜单项）点击可跳到对应页面；热区错位时按点击处文字找回对应热区；浮层内可直接导出 zip 交付包。
 - [ ] 交付包含 `spec.html`、`spec.json`、`docs/`、`assets/`、`catalog/`、`README.md`，放回工作区后可继续编辑。
+- [ ] `dist/` 下的 `spec.html`、`spec.json`、zip 与设计图都是构建产物，未做任何手工修改；一切改动只落在真源。
 - [ ] 页面分辨率、底色可设；同一组件在深底页与白底页自动切换深浅配色。
 - [ ] 页面用 `comp-rule` 写明必要规则，规则在导出页中可见。
 - [ ] 地图可下钻 / 区域跳转；大屏可用地图 / 视频墙；媒体场景有播放器 / 签字画板。

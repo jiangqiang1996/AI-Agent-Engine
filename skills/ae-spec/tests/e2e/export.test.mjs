@@ -131,27 +131,27 @@ test('E2E：原型内与页面名一致的文字可直接点击跳转，显式�
 test('E2E：热区错位时以热区下真正的菜单语义为准，普通热区仍生效', { skip: SKIP }, async (t) => {
   const { browser } = await openApp(t, async () => {
     const { model, el } = await catalogFor()
-    const home = model.defaultPage({ id: 'home', name: '后台首页' })
-    const users = model.defaultPage({ id: 'users', name: '用户管理' })
-    const roles = model.defaultPage({ id: 'roles', name: '角色管理' })
+    const home = model.defaultPage({ id: 'home', name: '页面甲' })
+    const one = model.defaultPage({ id: 'menu-a', name: '页面乙' })
+    const two = model.defaultPage({ id: 'menu-b', name: '页面丙' })
     home.elements.push(
       el('screen-shell', 0, 0, {
-        brand: '后台',
+        brand: '示例后台',
         menus: [
-          { label: '用户管理', page: 'users' },
-          { label: '角色管理', page: 'roles' },
+          { label: '菜单甲', page: 'menu-a' },
+          { label: '菜单乙', page: 'menu-b' },
         ],
       }, null, 'shell', {
-        // 盖住整个菜单、却指向「用户管理」：模拟按坐标摆放的热区随字号 / 行高错位
-        hotspots: [{ id: 'hs-drift', label: '错位热区', x: 0, y: 0, w: 200, h: 500, link: { type: 'page', pageId: 'users' } }],
+        // 盖住整个菜单、却指向「菜单甲」：模拟按坐标摆放的热区随字号 / 行高错位
+        hotspots: [{ id: 'hs-drift', label: '错位热区', x: 0, y: 0, w: 200, h: 500, link: { type: 'page', pageId: 'menu-a' } }],
       }),
     )
-    users.elements.push(el('comp-title', 20, 20, { text: '用户管理页' }, null, 'users-title'))
-    roles.elements.push(el('comp-title', 20, 20, { text: '角色管理页' }, null, 'roles-title'))
+    one.elements.push(el('comp-title', 20, 20, { text: '页面乙标题' }, null, 'one-title'))
+    two.elements.push(el('comp-title', 20, 20, { text: '页面丙标题' }, null, 'two-title'))
     return {
       meta: { title: 'E2E 热区错位', version: '1.0.0', updatedAt: new Date().toISOString() },
       sections: [],
-      prototype: { startPageId: 'home', pages: [home, users, roles] },
+      prototype: { startPageId: 'home', pages: [home, one, two] },
       annotations: [],
     }
   })
@@ -160,15 +160,15 @@ test('E2E：热区错位时以热区下真正的菜单语义为准，普通热�
     '(document.querySelector(".proto-page.active") || {}).getAttribute ? document.querySelector(".proto-page.active").getAttribute("data-page") : ""',
   )
 
-  // 点在「角色管理」菜单行中心：热区压着它但指向用户管理，应以菜单自己的跳转为准
+  // 点在「菜单乙」行中心：热区压着它但指向菜单甲，应以菜单自己的跳转为准
   const rowPoint = await browser.evaluate(`
     (() => {
-      const r = document.querySelector('#shell [data-goto="roles"]').getBoundingClientRect();
+      const r = document.querySelector('#shell [data-goto="menu-b"]').getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     })()
   `)
   await browser.clickPoint(rowPoint.x, rowPoint.y)
-  assert.equal(await activePage(), 'roles', '热区错位时不应把菜单带去别的页面')
+  assert.equal(await activePage(), 'menu-b', '热区错位时不应把菜单带去别的页面')
 
   // 回到起始页，再点热区内没有语义目标的空白处：热区自己的跳转仍要生效
   await browser.evaluate('document.querySelector("[data-proto-reset]").click()')
@@ -180,7 +180,59 @@ test('E2E：热区错位时以热区下真正的菜单语义为准，普通热�
     })()
   `)
   await browser.clickPoint(blankPoint.x, blankPoint.y)
-  assert.equal(await activePage(), 'users', '没有语义目标的普通热区应保持原有跳转')
+  assert.equal(await activePage(), 'menu-a', '没有语义目标的普通热区应保持原有跳转')
+})
+
+test('E2E：顶部菜单热区错位时按点击处的文字找回对应热区', { skip: SKIP }, async (t) => {
+  const { browser } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const home = model.defaultPage({ id: 'home', name: '页面甲' })
+    const second = model.defaultPage({ id: 'page-b', name: '页面乙' })
+    const third = model.defaultPage({ id: 'page-c', name: '页面丙' })
+    const items = ['菜单甲', '菜单乙', '菜单丙']
+    // 页面甲：一个大热区盖住整条顶部栏，却标着「菜单甲」
+    home.elements.push(
+      el('comp-topbar', 0, 0, { title: '示例站点', items }, null, 'topbar-a', {
+        w: 1440,
+        h: 56,
+        hotspots: [
+          { id: 'hs-top', label: '菜单甲', x: 0, y: 0, w: 1440, h: 56, link: { type: 'page', pageId: 'home' } },
+          { id: 'hs-b', label: '菜单乙', x: 400, y: 0, w: 40, h: 20, link: { type: 'page', pageId: 'page-b' } },
+        ],
+      }),
+    )
+    // 页面乙：热区全部挤在最左边，文字处一个热区都没有（更严重的错位）
+    second.elements.push(
+      el('comp-topbar', 0, 0, { title: '示例站点', items }, null, 'topbar-b', {
+        w: 1440,
+        h: 56,
+        hotspots: [
+          { id: 'hs-a2', label: '菜单甲', x: 0, y: 0, w: 30, h: 20, link: { type: 'page', pageId: 'home' } },
+          { id: 'hs-b2', label: '菜单乙', x: 40, y: 0, w: 30, h: 20, link: { type: 'page', pageId: 'page-b' } },
+          { id: 'hs-c', label: '菜单丙', x: 80, y: 0, w: 30, h: 20, link: { type: 'page', pageId: 'page-c' } },
+        ],
+      }),
+    )
+    third.elements.push(el('comp-title', 20, 20, { text: '页面丙标题' }, null, 'third-title'))
+    return {
+      meta: { title: 'E2E 顶部菜单错位', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [],
+      prototype: { startPageId: 'home', pages: [home, second, third] },
+      annotations: [],
+    }
+  })
+
+  const activePage = () => browser.evaluate(
+    '(document.querySelector(".proto-page.active") || {}).getAttribute ? document.querySelector(".proto-page.active").getAttribute("data-page") : ""',
+  )
+
+  // 热区压着文字：点「菜单乙」应走「菜单乙」热区，而不是盖在上面的「菜单甲」热区
+  await browser.clickAt('#topbar-a [data-prop="items.1"]')
+  assert.equal(await activePage(), 'page-b', '热区压着文字时应按文字跳转')
+
+  // 文字处完全没有热区：点「菜单丙」仍应找到同名标签的热区
+  await browser.clickAt('#topbar-b [data-prop="items.2"]')
+  assert.equal(await activePage(), 'page-c', '文字落在热区空隙里时仍应能跳转')
 })
 
 test('E2E：弹窗、抽屉的打开与关闭', { skip: SKIP }, async (t) => {

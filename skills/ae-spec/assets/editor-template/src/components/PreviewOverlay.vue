@@ -9,7 +9,7 @@ defineProps({
   error: { type: String, default: '' },
 })
 
-const emit = defineEmits(['close', 'refresh'])
+const emit = defineEmits(['close', 'refresh', 'export'])
 </script>
 
 <template>
@@ -20,7 +20,14 @@ const emit = defineEmits(['close', 'refresh'])
       <span v-if="error" class="preview-error">生成失败：{{ error }}</span>
       <span v-else-if="loading" class="preview-loading">正在生成…</span>
       <button :disabled="loading" @click="emit('refresh')">刷新</button>
-      <button class="primary" @click="emit('close')">关闭预览</button>
+      <button
+        class="primary"
+        title="把交付包（spec.html + spec.json + docs + assets + catalog）打成 zip 下载"
+        @click="emit('export')"
+      >
+        导出 zip
+      </button>
+      <button @click="emit('close')">关闭预览</button>
     </header>
     <div class="preview-body">
       <iframe

@@ -150,6 +150,22 @@ test('build 产物只保留自包含页面与目录；不产出 dist/docs', asyn
   }
 })
 
+test('prototype 命令写出可双击打开的多页面 HTML 原型工程', () => {
+  const root = tempRoot()
+  try {
+    installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a' })
+    const cli = runCli(['prototype', '--date', '20260101', '--name', 'req-a', '--cwd', root], root)
+    assert.equal(cli.status, 0, cli.stderr)
+    assert.match(cli.stdout, /多页面 HTML 原型工程导出完成/)
+    const dir = join(root, 'ae', 'spec', '20260101', 'req-a', 'dist', 'prototype-html')
+    assert.ok(existsSync(join(dir, 'index.html')))
+    assert.ok(existsSync(join(dir, 'assets', 'js', 'runtime.js')))
+    assert.ok(existsSync(join(dir, 'assets', 'css', 'prototype.css')))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('保存只写变化的文档，并保留用户手写的 docs 文件', () => {
   const root = tempRoot()
   try {
@@ -217,9 +233,9 @@ test('CLI：未知命令 / 未知参数退出 2，--help 退出 0', () => {
   }
 })
 
-test('编辑项目只有 dev / build / check 三个入口', () => {
+test('编辑项目提供 dev / build / check / prototype 入口', () => {
   const pkg = JSON.parse(readFileSync(join(SKILL_DIR, 'assets', 'editor-template', 'package.json'), 'utf8'))
-  assert.deepEqual(Object.keys(pkg.scripts).sort(), ['build', 'check', 'dev'])
+  assert.deepEqual(Object.keys(pkg.scripts).sort(), ['build', 'check', 'dev', 'prototype'])
   for (const legacy of ['init-editor.mjs', 'check-spec.mjs', 'build-spec.mjs', 'export-bundle.mjs', 'spec-model.mjs', 'static-page.mjs', 'cli-args.mjs', 'zip.mjs']) {
     assert.equal(existsSync(join(SCRIPTS, legacy)), false, `已删除的脚本不应残留：${legacy}`)
   }

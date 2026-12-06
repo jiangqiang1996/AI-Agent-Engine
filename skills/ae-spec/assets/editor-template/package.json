@@ -1,13 +1,14 @@
 {
   "name": "ae-spec-editor",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "description": "需求规格实时编辑器（需求级 Vue 3 + Vite 设计画布）",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --open",
     "build": "node tools/build.mjs",
-    "check": "node tools/check.mjs"
+    "check": "node tools/check.mjs",
+    "prototype": "node tools/prototype.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13"

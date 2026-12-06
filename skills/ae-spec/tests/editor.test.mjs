@@ -94,13 +94,14 @@ test('Vue 编辑项目模板齐全，且不残留 React 痕迹', () => {
   assert.ok(pkg.dependencies.vue)
 })
 
-test('package.json 只依赖 Vue/Vite，并提供 dev/build/check 脚本', () => {
+test('package.json 只依赖 Vue/Vite，并提供 dev/build/check/prototype 脚本', () => {
   const pkg = JSON.parse(read('package.json'))
   assert.ok(pkg.dependencies.vue)
   assert.ok(pkg.devDependencies['@vitejs/plugin-vue'])
   assert.ok(pkg.devDependencies.vite)
-  assert.deepEqual(Object.keys(pkg.scripts).sort(), ['build', 'check', 'dev'])
+  assert.deepEqual(Object.keys(pkg.scripts).sort(), ['build', 'check', 'dev', 'prototype'])
   assert.match(pkg.scripts.dev, /vite/)
+  assert.match(pkg.scripts.prototype, /tools\/prototype\.mjs/)
 })
 
 test('npm run check 只读，npm run build 才写产物', () => {
@@ -211,6 +212,14 @@ test('设计图导出把真实 DOM 包进 foreignObject，SVG 地址可用于 PN
   assert.match(svg, /<foreignObject/)
   assert.match(svg, /xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/)
   assert.match(svgDataUrl(svg), /^data:image\/svg\+xml;charset=utf-8,/)
+
+  // 独立文档拿不到编辑器 CSS：基础样式、字体、图片都要随图带上
+  const exporter = read('src/composables/useExport.js')
+  assert.match(exporter, /\.el\{position:absolute\}/, '设计图必须保留元素的绝对定位')
+  assert.match(exporter, /\.el-inner\{width:100%;height:100%;overflow:hidden\}/, '元素内层必须铺满')
+  assert.match(exporter, /font:14px\/1\.5/, '设计图必须带上页面字体')
+  assert.match(exporter, /\.resize-handle, \.hotspot, \.el-badge, \.el-group-flag, \.guide, \.marquee/, '导出前应清掉编辑器装饰')
+  assert.match(exporter, /inlineImages/, '图片应内联为 data URL')
 })
 
 test('拖拽放置、就地改字、移动缩放与三种导出都在模板中实现', () => {
@@ -292,10 +301,13 @@ test('导出预览复用构建渲染链，不另写一套实现', () => {
   const overlay = read('src/components/PreviewOverlay.vue')
   assert.match(overlay, /srcdoc/)
   assert.match(overlay, /allowfullscreen/)
+  assert.match(overlay, /emit\('export'\)/, '预览浮层应有导出 zip 按钮')
   const app = read('src/App.vue')
   assert.match(app, /PreviewOverlay/)
   assert.match(app, /usePreview/)
   assert.match(app, /@preview="openPreview"/)
+  assert.match(app, /@export="exportFromPreview"/, '预览里的导出接回交付包动作')
+  assert.match(app, /exporter\.exportBundle/, '预览导出复用同一个打包入口')
 })
 
 test('原型页签在页面很多时横向滚动，不换行挤压工具栏', () => {

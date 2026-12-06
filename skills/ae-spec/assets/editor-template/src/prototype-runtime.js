@@ -6,9 +6,15 @@
  *
  * 职责：页面页签 / 跳转历史 / 弹窗与抽屉叠加 / 返回与关闭 / 地图下钻 / 未打开全屏时不调用全屏 API /
  * 视图（原型 / 文档）切换 / 批注按「锚点类型 + 当前页」过滤 / hash 深链。
+ *
+ * 多页面静态工程导出时传入 adapter：本文档只承载当前页与叠加页，
+ * 跳到别的整页交给 `adapter.navigate(id)`，没有页内历史时交给 `adapter.back()`。
+ * 不传 adapter 时行为与单文件导出完全一致。
+ *
+ * @param {{navigate?: (id: string) => void, back?: () => void}|null} [adapter]
  */
 
-export function runPrototype() {
+export function runPrototype(adapter = null) {
   const layout = document.querySelector('.layout')
   const viewDoc = layout ? layout.querySelector('.view-doc') : null
   const outlineLinks = Array.from(document.querySelectorAll('.outline a[href^="#"]'))
@@ -166,6 +172,56 @@ export function runPrototype() {
     return null
   }
 
+  /** 元素自身的直接文字（不含子元素），用来判断点击点真正压着哪段文字 */
+  function ownText(el) {
+    let text = ''
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) text += node.nodeValue
+    }
+    return labelKey(text)
+  }
+
+  /** 点击点下方最内层的直接文字；没有就返回空串 */
+  function textBelowPoint(event, boundary) {
+    if (!document.elementsFromPoint) return ''
+    for (const el of document.elementsFromPoint(event.clientX, event.clientY)) {
+      if (el.closest('.hotspot')) continue
+      if (el.contains(boundary)) break
+      const text = ownText(el)
+      if (text) return text
+    }
+    return ''
+  }
+
+  /**
+   * 热区按坐标摆放，字号变化后可能压到相邻按钮上，甚至整段落在文字之间的空隙里。
+   * 以点击处真正压着的文字为准，在同一元素的热区里找标签一致、离点击点最近的那个。
+   */
+  function hotspotByText(event, host) {
+    const text = textBelowPoint(event, host)
+    if (!text || !host) return null
+    let best = null
+    let bestRank = 2
+    let bestDist = Infinity
+    for (const hotspot of host.querySelectorAll('.hotspot')) {
+      const label = labelKey(hotspot.getAttribute('title'))
+      if (!label) continue
+      // 整段文字完全一致优先于「包含」，避免短标签误命中
+      const rank = label === text ? 0 : text.indexOf(label) >= 0 ? 1 : -1
+      if (rank < 0) continue
+      const rect = hotspot.getBoundingClientRect()
+      const dx = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right)
+      const dy = Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom)
+      const dist = dx * dx + dy * dy
+      if (rank < bestRank || (rank === bestRank && dist < bestDist)) {
+        best = hotspot
+        bestRank = rank
+        bestDist = dist
+      }
+    }
+    return best
+  }
+
   /** 叠加层栈：栈底是当前整页，栈上是弹窗 / 抽屉 */
   let stack = start ? [start] : []
   /** 整页跳转历史 */
@@ -242,7 +298,11 @@ export function runPrototype() {
   }
 
   function nav(id) {
-    if (!pages[id]) return
+    // 多页面工程里目标页可能是另一份文档：交给 adapter 做真实文件跳转
+    if (!pages[id]) {
+      if (adapter && typeof adapter.navigate === 'function') adapter.navigate(id)
+      return
+    }
     if (isOverlay(id)) {
       stack.push(id)
     } else {
@@ -260,6 +320,10 @@ export function runPrototype() {
       const previous = history.pop()
       stack = [previous]
       basePage = previous
+    } else if (adapter && typeof adapter.back === 'function') {
+      // 多页面工程：没有页内历史时退回浏览器历史（或索引页）
+      adapter.back()
+      return
     } else {
       stack = [start]
       basePage = start
@@ -624,6 +688,15 @@ export function runPrototype() {
       }
       return
     }
+    // 热区压在别的文字上时，按文字找对应标签的热区，而不是按错位的矩形
+    const host = target.closest('.el')
+    const named = host ? hotspotByText(event, host) : null
+    const namedLink = named ? named.getAttribute('data-link') : null
+    if (namedLink != null) {
+      event.preventDefault()
+      followLink(namedLink)
+      return
+    }
     const goto = target.closest('[data-goto]')
     if (goto) {
       setView('proto')
@@ -713,7 +786,11 @@ export function runPrototype() {
       return
     }
     const node = targetNode(hash)
-    if (!node) return
+    if (!node) {
+      // 深链指向另一份页面文档时，多页面工程交给 adapter 跳转
+      if (adapter && typeof adapter.navigate === 'function' && specPages.some((page) => page.id === hash)) adapter.navigate(hash)
+      return
+    }
     const pageId = pageOfTarget(hash)
     if (pageId && pages[pageId]) {
       setView('proto')

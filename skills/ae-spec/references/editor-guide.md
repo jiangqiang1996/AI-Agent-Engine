@@ -31,7 +31,7 @@ npm run dev       # http://127.0.0.1:5173
 |---|---|
 | `package.json` | 依赖 Vue 3 / Vite / Vue 插件；含 dev / build / check 三个脚本 |
 | `vite.config.js` | Vue 插件 + 本地 API 中间件 |
-| `lib/` | 零依赖运行库：`model` 模型与目录、`docs` 文档存储、`paths` 工作区、`check` / `build` / `bundle`、`static` 导出页、`scaffold` 组件脚手架、`zip` 打包、`editor` 安装 |
+| `lib/` | 零依赖运行库：`model` 模型与目录、`docs` 文档存储、`paths` 工作区、`check` / `build` / `bundle` / `prototype-project`、`static` 导出页、`scaffold` 组件脚手架、`zip` 打包、`editor` 安装 |
 | `catalog/` | 内置组件 / 图表模块（随编辑器分发） |
 | `src/` | Vue 应用与纯逻辑模块（下表） |
 | `tools/` | `context.mjs`（工作区定位）、`build.mjs` / `check.mjs`（CLI 转发） |
@@ -53,7 +53,7 @@ npm run dev       # http://127.0.0.1:5173
 | `src/components/PreviewOverlay.vue` | 导出预览浮层：iframe 展示与交付页同源的只读页，可交互、可刷新 |
 | `src/composables/useSpec.js` | 规格状态、撤销历史与实时保存 |
 | `src/composables/useCanvasInteraction.js` | 多选/组合整体拖动、8 向手柄缩放、吸附参考线、适应窗口 |
-| `src/composables/useExport.js` | 交付包 / PNG / SVG 导出 |
+| `src/composables/useExport.js` | 交付包 / 原型工程 / PNG / SVG 导出 |
 | `src/composables/usePreview.js` | 用当前内存内容请求导出预览（不写产物，从当前页起步） |
 | `src/prototype-runtime.js` | 导出页运行时（跳转 / 弹层 / 视图切换 / 批注过滤 / 全屏），构建期内联 |
 | `src/markdown.js` | Markdown + Mermaid 渲染器（编辑预览与静态导出共用） |
@@ -89,7 +89,7 @@ npm run dev       # http://127.0.0.1:5173
 - **第一行**：品牌、**原型 / 文档**视图切换、（原型视图）页面页签、状态。
   页面页签横向滚动不换行；「＋ 页面」新增 1440×900 页面。
 - **第二行**（原型视图）：撤销 / 重做、组合 / 取消组合、复制 / 剪切 / 粘贴、复制页面 / 粘贴页面、
-  呈现方式、底色与取色器、分辨率、缩放（− / 百分比 / ＋ / 适应）、快捷键、保存、预览导出、导出交付包 / PNG / SVG。
+  呈现方式、底色与取色器、分辨率、缩放（− / 百分比 / ＋ / 适应）、快捷键、保存、预览导出、导出交付包 / 导出原型工程 / PNG / SVG。
 - **第二行**（文档视图）：撤销 / 重做、快捷键、保存、预览导出、导出交付包。
   页面页签、呈现、底色、分辨率与画布操作在文档视图**不出现**——它们对文档没有作用对象。
 - **呈现**：下拉选择当前页的呈现方式——整页 / 居中弹窗 / 右侧抽屉 / 左侧抽屉。
@@ -195,27 +195,37 @@ npm run dev       # http://127.0.0.1:5173
 - **预览导出**（顶部栏按钮）：用当前内存里的规格调用 `POST /api/preview`，在同一套渲染链上生成只读页并显示在浮层 iframe 里。
   不写 `dist/`、不需要保存，从正在编辑的页面起步；编辑后点「刷新」重新生成。
   预览里就是交付页的真实交互：原型内跳转 / 弹窗 / 抽屉 / 返回 / 关闭 / 全屏都能直接点。
+  浮层里的「导出 zip」会先落盘当前内容，再打成交付包（`spec.html` + `spec.json` + `docs/` + `assets/` + `catalog/`），
+  与工具栏「导出交付包」走同一条打包链路。
 - **原型内按名跳转**：没有配置显式交互的文字，只要整段文字与某个页面名完全一致（忽略空白与大小写），
   点击就会跳到对应页面——左侧菜单「用户管理」可直达「用户管理」页。
   点击优先级：组件自身声明的跳转（如后台外壳菜单项的 `page`）> 热区 > 按名匹配。
-  热区若随字号 / 行高错位盖到了别的行上，以它下面真正压着的语义目标为准，普通热区照常生效。
+  热区若随字号 / 行高错位盖到了别的行上，以它下面真正压着的语义目标为准；
+  若整段热区落在文字之间的空隙里，则按点击处真正压着的文字找回同名标签的热区；普通热区照常生效。
 - **组件内控件全部可点**：菜单项、按钮、页签、分页、树节点、折叠头、下拉选项等由目录用 `data-ctrl` 标记，
   导出页统一绑定点击、键盘与本地状态；有目标就跳转，页签 / 折叠 / 下拉 / 分页 / 步进做本地切换，
   没目标时给出「还没有配置跳转」提示，不会出现点了没反应的按钮。
   工具条、外壳菜单等 `items` 支持给每项写 `page` / `link`；与页面名一致时构建期也会自动接线。
 - `npm run check` 只读检查：渲染、跳转、越界、素材、坏引用、页面缺规则与互补性提醒；阻断项以非零码退出。
 - `npm run build` 先跑同一套检查，**通过后**产出 `dist/spec.html`（自包含只读页）与 `dist/spec.json`；
-  检查不通过时不写任何文件。
+  检查不通过时不写任何文件。**`dist/` 下的页面、目录、压缩包与设计图都是构建产物，禁止直接修改**：
+  要改就改真源再重新构建 / 打包。
 - 画布「**导出交付包**」下载 zip（`spec.html` + `spec.json` + `docs/` + `assets/` + `catalog/` + `README.md`），
   对应 `GET /api/export-bundle`；命令行等价入口在项目根执行
   `node scripts/spec.mjs bundle --date <date> --name <name>`。
-- 画布「导出 PNG / SVG」把**当前页面**按页面分辨率导出为设计图。
+- 画布「导出 PNG / SVG」把**当前页面**按页面分辨率导出为设计图：保留页面字体、元素的绝对定位与内层铺满等画布基础样式，
+  清掉选中框 / 热区 / 手柄 / 参考线等编辑器装饰，图片内联为 data URL，独立打开或转 PNG 都不丢样式。
+- 画布「**导出原型工程**」下载 zip：可双击打开的多页面 HTML 工程（`index.html` + `pages/*.html` + 公共 `assets/css|js|images`），
+  对应 `GET /api/export-prototype`；命令行等价入口
+  `node scripts/spec.mjs prototype --date <date> --name <name>`，工作区内写到 `dist/prototype-html/`。
+  工程结构与二次开发方式见 `references/prototype-export.md`。
 - 导出页的章节大纲只在**文档视图**出现；原型视图只有画布与批注。右侧批注清单跟随视图与当前页过滤，
   批注计数按视图**独立统计**（原型视图只算原型批注，文档视图只算文档批注）。
 - 文档视图的大纲跟随滚动高亮当前章节；点击批注卡片跳到锚点：章节批注定位到章节标题并描边，
   元素批注切到所在原型页并高亮元素。
 
-规格结构见 `references/spec-model.md`，目录契约见 `references/catalog.md`，批注规则见 `references/annotation-rules.md`。
+规格结构见 `references/spec-model.md`，目录契约见 `references/catalog.md`，批注规则见 `references/annotation-rules.md`，
+多页面原型工程见 `references/prototype-export.md`。
 
 ## 自测（技能自身质量）
 

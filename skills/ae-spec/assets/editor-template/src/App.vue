@@ -165,6 +165,18 @@ const {
   openPreview, closePreview, refreshPreview,
 } = usePreview({ spec, currentPageId, setStatus })
 
+/** 预览浮层里导出：先把内存里的改动落盘，再打成交付 zip（与工具栏「导出交付包」同一动作） */
+async function exportFromPreview() {
+  await saveNow()
+  await exporter.exportBundle()
+}
+
+/** 原型工程导出：先把内存里的改动落盘，服务端检查通过后再生成工程 zip */
+async function exportPrototypeProject() {
+  await saveNow()
+  await exporter.exportPrototypeProject()
+}
+
 /* ---------------- 启动 ---------------- */
 /** 目录与规格都就绪前不渲染工作区，避免先画「未知目录部件」再替换的闪烁 */
 const ready = ref(false)
@@ -1091,6 +1103,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @view-change="setView"
       @preview="openPreview"
       @export-bundle="exporter.exportBundle"
+      @export-prototype="exportPrototypeProject"
       @export-png="exporter.exportPng"
       @export-svg="exporter.exportSvg"
     />
@@ -1262,6 +1275,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       :error="previewError"
       @close="closePreview"
       @refresh="refreshPreview"
+      @export="exportFromPreview"
     />
   </div>
 </template>

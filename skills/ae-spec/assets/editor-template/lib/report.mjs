@@ -45,6 +45,19 @@ export function checkConclusion(result) {
     : '检查未通过：先修复渲染问题、缺失素材 / 文档与阻断项，再构建交付物。'
 }
 
+/** 多页面 HTML 原型工程的产物摘要 */
+export function formatPrototypeReport(result) {
+  return [
+    '多页面 HTML 原型工程导出完成',
+    `  工作区     ${result.workspace.dir}`,
+    `  工程       ${result.projectDir}`,
+    `  页面       ${result.pages} 页`,
+    `  文件       ${result.entries.length} 个`,
+    `  图片       ${result.images} 张`,
+    `  下载包     ${result.zipName}`,
+  ].join('\n')
+}
+
 /** 构建成功的产物摘要 */
 export function formatBuildReport(result) {
   return [
