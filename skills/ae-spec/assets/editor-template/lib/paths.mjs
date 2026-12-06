@@ -3,17 +3,15 @@
  *
  * 约定（唯一产物根）：
  *   <项目根>/ae/spec/                         需求规格根
- *     .editor/                                编辑器工具（项目级，一份，装一次）
- *     <YYYYMMDD>/<需求名>/                    需求工作区（纯内容）
+ *     <YYYYMMDD>/<需求名>/                    需求工作区
+ *       .editor/                              需求级编辑器（可运行，随需求演进）
  *       spec.json  docs/  assets/  catalog/  dist/
  *
  * 技能名 / slug 一律从脚本或编辑器自身位置推导，不在代码与产物里写死任何绝对路径。
  */
 
 import {
-  existsSync,
   mkdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -24,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 /** 产物根目录名（与仓库约定一致） */
 export const AE_ROOT_DIR = 'ae'
 
-/** 编辑器工具目录名（项目级） */
+/** 编辑器目录名（位于需求工作区内） */
 export const EDITOR_DIR_NAME = '.editor'
 
 /** 从技能根目录名推导 slug：skills/ae-spec → spec */
@@ -55,6 +53,7 @@ export function workspaceDirs(projectRoot, options = {}) {
     date,
     name,
     dir,
+    editorDir: join(dir, EDITOR_DIR_NAME),
     specPath: join(dir, 'spec.json'),
     docsDir: join(dir, 'docs'),
     assetsDir: join(dir, 'assets'),
@@ -112,36 +111,33 @@ export function normalizeWorkspaceName(value) {
   return RESERVED_DIR_NAMES.test(slug) ? `${slug}-req` : slug
 }
 
-/** 编辑器工具目录：<项目根>/ae/spec/.editor */
-export function editorDirFor(projectRoot, slug) {
-  return join(resolve(projectRoot), AE_ROOT_DIR, requireSlug(slug), EDITOR_DIR_NAME)
-}
-
 /**
- * 解析编辑器上下文：从 <项目根>/ae/spec/.editor 位置推导 slug / 工作区，再叠加 .editor.json 的 date / name。
- * 不读技能目录，也不依赖任何绝对路径配置。
+ * 解析编辑器上下文：编辑器位于 <项目根>/ae/<slug>/<YYYYMMDD>/<需求名>/.editor，
+ * 工作区就是它的父目录；slug、日期、需求名全部从路径推导，不依赖额外配置文件。
  */
 export function editorContext(editorDir) {
   const editor = resolve(editorDir)
-  const specRoot = dirname(editor)
   if (basename(editor) !== EDITOR_DIR_NAME) {
-    throw new Error(`编辑器目录必须是 <项目根>/ae/spec/${EDITOR_DIR_NAME}，实际：${editor}`)
+    throw new Error(`编辑器目录名必须是 ${EDITOR_DIR_NAME}，实际：${editor}`)
   }
-  if (basename(dirname(specRoot)) !== AE_ROOT_DIR) {
-    throw new Error(`编辑器目录不在 <项目根>/${AE_ROOT_DIR}/<slug>/${EDITOR_DIR_NAME} 层级：${editor}`)
+  const workspaceDir = dirname(editor)
+  const date = basename(dirname(workspaceDir))
+  if (!/^\d{8}$/.test(date)) {
+    throw new Error(`编辑器不在 <项目根>/ae/<slug>/<YYYYMMDD>/<需求名>/${EDITOR_DIR_NAME} 层级：${editor}`)
   }
-  const slug = basename(specRoot)
-  const projectRoot = resolve(specRoot, '..', '..')
-  const configPath = join(editor, '.editor.json')
-  if (!existsSync(configPath)) {
-    throw new Error(`缺少 ${configPath}，请先运行 scripts/spec.mjs editor --date ... --name ...`)
+  const slugRoot = resolve(workspaceDir, '..', '..')
+  const aeRoot = resolve(slugRoot, '..')
+  if (basename(aeRoot) !== AE_ROOT_DIR) {
+    throw new Error(`编辑器不在 <项目根>/${AE_ROOT_DIR}/<slug>/${date}/<需求名>/${EDITOR_DIR_NAME} 层级：${editor}`)
   }
-  const config = parseSpecJson(readFileSync(configPath, 'utf8'))
-  if (!config || typeof config !== 'object' || !config.date || !config.name) {
-    throw new Error('.editor.json 缺少 date / name，请重新运行 editor 初始化')
+  const slug = requireSlug(basename(slugRoot))
+  const name = basename(workspaceDir)
+  const projectRoot = resolve(aeRoot, '..')
+  const workspace = workspaceDirs(projectRoot, { slug, date, name })
+  if (workspace.dir !== workspaceDir) {
+    throw new Error(`工作区目录名不规范（应为 ${basename(workspace.dir)}）：${workspaceDir}`)
   }
-  const workspace = workspaceDirs(projectRoot, { slug, date: config.date, name: config.name })
-  return { editorDir: editor, projectRoot, slug, date: workspace.date, name: workspace.name, workspace }
+  return { editorDir: editor, projectRoot, slug, date, name, workspace }
 }
 
 /** 原子写单个文本文件：先写同目录临时文件再 rename */

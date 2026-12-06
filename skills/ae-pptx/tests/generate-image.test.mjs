@@ -14,13 +14,18 @@ import { fileURLToPath } from 'node:url'
 import { after, describe, it } from 'node:test'
 
 import {
+  DEFAULT_MODEL,
   buildRequest,
+  describeMultipart,
   detectImageSize,
   extractImageFromResponse,
   generateImage,
+  httpModesFor,
   parsePromptParams,
+  resolveImageCapabilities,
   resolveImageModelConfig,
   resolveImageSize,
+  resolveMode,
 } from '../scripts/lib/image-client.mjs'
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -487,7 +492,8 @@ describe('generate-image 命令行', () => {
       env: { ...process.env, AE_CONFIG: configPath },
     })
     assert.notEqual(result.status, 0)
-    assert.match(result.stdout, /只走 HTML/)
+    assert.match(result.stdout, /html-to-image/)
+    assert.ok(!result.stdout.includes('text-to-image'), '未配置图片模型时不应列出文生图')
   })
 
   it('--check --json 报告配置状态', () => {
@@ -814,5 +820,254 @@ describe('generate-image 命令行', () => {
     } finally {
       await new Promise((done) => server.close(done))
     }
+  })
+})
+
+describe('配图模式与能力探测', () => {
+  it('未配置时默认使用 gpt-image 官方接口', () => {
+    const { configPath } = writeConfig('{}\n')
+    const config = resolveImageModelConfig({ cwd: configPath, env: { OPENAI_API_KEY: 'sk-x' } })
+    assert.equal(config.configured, true)
+    assert.equal(config.provider, 'openai')
+    assert.equal(config.model, DEFAULT_MODEL)
+    assert.equal(config.baseUrl, 'https://api.openai.com/v1')
+    assert.equal(config.path, '/images/generations')
+    assert.equal(config.editPath, '/images/edits')
+  })
+
+  it('按 provider/model 推断可用模式', () => {
+    assert.deepEqual(httpModesFor({ provider: 'openai', model: 'gpt-image-2.6-sunburst' }), ['text-to-image', 'image-to-image', 'image-edit'])
+    assert.deepEqual(httpModesFor({ provider: 'openai', model: 'dall-e-3' }), ['text-to-image'])
+    assert.deepEqual(httpModesFor({ provider: 'openai', model: 'dall-e-2' }), ['text-to-image', 'image-edit'])
+    assert.deepEqual(httpModesFor({ provider: 'gemini', model: 'gemini-x' }), ['text-to-image', 'image-to-image'])
+    assert.deepEqual(httpModesFor({ provider: 'dashscope', model: 'qwen-image' }), ['text-to-image'])
+  })
+
+  it('配置的 modes 覆盖推断结果', () => {
+    assert.deepEqual(httpModesFor({ provider: 'openai', model: 'gpt-image-2', modes: ['text-to-image'] }), ['text-to-image'])
+  })
+
+  it('按输入推断模式：mask → image-edit，参考图 → image-to-image', () => {
+    assert.equal(resolveMode({}), 'text-to-image')
+    assert.equal(resolveMode({ inputs: ['a.png'] }), 'image-to-image')
+    assert.equal(resolveMode({ inputs: ['a.png'], mask: 'm.png' }), 'image-edit')
+    assert.equal(resolveMode({ mode: 'text-to-image', inputs: ['a.png'], mask: 'm.png' }), 'text-to-image')
+    assert.throws(() => resolveMode({ mode: 'html-to-image' }), /html-to-image/)
+  })
+
+  it('能力探测始终包含 html-to-image，并合并脚本与 HTTP 产线', async () => {
+    const config = {
+      configured: true,
+      provider: 'openai',
+      model: 'gpt-image-2.6-sunburst',
+      script: '/tmp/never-called.mjs',
+      scriptArgs: [],
+      modes: [],
+      apiKey: 'sk-x',
+      timeoutSec: 5,
+    }
+    const capabilities = await resolveImageCapabilities(config, {
+      probeScript: async () => ['text-to-image', 'image-to-image'],
+    })
+    assert.equal(capabilities.modes['html-to-image'], true)
+    assert.equal(capabilities.modes['text-to-image'], true)
+    assert.equal(capabilities.modes['image-to-image'], true)
+    assert.equal(capabilities.modes['image-edit'], true, 'HTTP gpt-image 产线支持 image-edit')
+    assert.deepEqual(capabilities.allModes, ['html-to-image', 'text-to-image', 'image-to-image', 'image-edit'])
+  })
+
+  it('脚本探测失败时自动降级到 HTTP 产线', async () => {
+    const config = {
+      configured: true,
+      provider: 'openai',
+      model: 'gpt-image-2.6-sunburst',
+      script: '/tmp/broken.mjs',
+      scriptArgs: [],
+      modes: [],
+      apiKey: 'sk-x',
+      timeoutSec: 5,
+    }
+    const capabilities = await resolveImageCapabilities(config, {
+      probeScript: async () => { throw new Error('boom') },
+    })
+    assert.equal(capabilities.diffusion.available, true)
+    assert.ok(capabilities.warnings.some((warning) => /已自动降级/.test(warning)))
+    assert.equal(capabilities.modes['text-to-image'], true)
+  })
+
+  it('脚本与 HTTP 都不可用时只剩 html-to-image', async () => {
+    const capabilities = await resolveImageCapabilities({
+      configured: false,
+      provider: 'openai',
+      model: DEFAULT_MODEL,
+      script: '',
+      modes: [],
+      apiKey: '',
+    })
+    assert.equal(capabilities.diffusion.available, false)
+    assert.deepEqual(capabilities.allModes, ['html-to-image'])
+  })
+})
+
+describe('图生图 / 图片编辑请求', () => {
+  const baseConfig = {
+    configured: true,
+    provider: 'openai',
+    model: 'gpt-image-2.6-sunburst',
+    baseUrl: 'https://example.invalid/v1',
+    path: '/images/generations',
+    editPath: '/images/edits',
+    apiKey: 'sk-secret',
+    extraBody: {},
+    extraHeaders: {},
+    timeoutSec: 30,
+  }
+
+  function writePng(name) {
+    const dir = makeTempDir()
+    const file = join(dir, name)
+    writeFileSync(file, Buffer.from(PNG_BASE64, 'base64'))
+    return file
+  }
+
+  it('image-to-image 走 multipart /images/edits 并上传 image[]', () => {
+    const input = writePng('input.png')
+    const request = buildRequest(baseConfig, { mode: 'image-to-image', prompt: '改成夜景', inputs: [input], size: '1024x1024' })
+    assert.equal(request.url, 'https://example.invalid/v1/images/edits')
+    assert.equal(request.multipart, true)
+    assert.equal(request.headers['Content-Type'], undefined, 'multipart 的 boundary 由 fetch 自动生成')
+    assert.equal(request.headers.Authorization, 'Bearer sk-secret')
+    const described = describeMultipart(request.body)
+    assert.equal(described.fields.model, 'gpt-image-2.6-sunburst')
+    assert.equal(described.fields.prompt, '改成夜景')
+    assert.equal(described.fields.size, '1024x1024')
+    assert.equal(described.files.length, 1)
+    assert.equal(described.files[0].field, 'image[]')
+    assert.equal(described.files[0].file, 'input.png')
+  })
+
+  it('image-edit 上传 mask，缺 mask 时直接报错', () => {
+    const input = writePng('input.png')
+    const mask = writePng('mask.png')
+    assert.throws(() => buildRequest(baseConfig, { mode: 'image-edit', prompt: 'x', inputs: [input] }), /--mask/)
+    const request = buildRequest(baseConfig, { mode: 'image-edit', prompt: '去掉路人', inputs: [input], mask })
+    const described = describeMultipart(request.body)
+    assert.equal(described.files.some((file) => file.field === 'mask'), true)
+  })
+
+  it('gemini 图生图把参考图放进 inlineData', () => {
+    const input = writePng('input.png')
+    const request = buildRequest(
+      { ...baseConfig, provider: 'gemini', baseUrl: 'https://g.invalid/v1beta' },
+      { mode: 'image-to-image', prompt: '改成水彩', inputs: [input] },
+    )
+    const parts = request.body.contents[0].parts
+    assert.equal(parts[0].text, '改成水彩')
+    assert.equal(parts[1].inlineData.mimeType, 'image/png')
+    assert.ok(parts[1].inlineData.data.length > 0)
+  })
+})
+
+describe('自定义图片脚本', () => {
+  const SCRIPT_SOURCE = `
+import { writeFileSync } from 'node:fs'
+let input = ''
+process.stdin.on('data', (chunk) => { input += chunk })
+process.stdin.on('end', () => {
+  const request = JSON.parse(input || '{}')
+  if (request.action === 'capabilities') {
+    process.stdout.write(JSON.stringify({ ok: true, modes: ['text-to-image', 'image-to-image'] }))
+    return
+  }
+  writeFileSync(request.out, Buffer.from('${PNG_BASE64}', 'base64'))
+  process.stdout.write(JSON.stringify({ ok: true, out: request.out, mimeType: 'image/png' }))
+})
+`
+
+  function writeScriptConfig(source = SCRIPT_SOURCE) {
+    const dir = makeTempDir()
+    writeFileSync(join(dir, 'image-model.mjs'), source, 'utf8')
+    const configPath = join(dir, 'ae.jsonc')
+    writeFileSync(configPath, JSON.stringify({
+      'ae-pptx': { imageModel: { script: './image-model.mjs' } },
+    }), 'utf8')
+    return { dir, configPath }
+  }
+
+  it('--check 列出脚本声明的模式', () => {
+    const { configPath } = writeScriptConfig()
+    const result = spawnSync(process.execPath, [CLI, '--check', '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, AE_CONFIG: configPath },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const report = JSON.parse(result.stdout)
+    assert.equal(String(report.script).endsWith('image-model.mjs'), true)
+    assert.equal(report.modes['html-to-image'], true)
+    assert.equal(report.modes['text-to-image'], true)
+    assert.equal(report.modes['image-to-image'], true)
+    assert.equal(report.modes['image-edit'], false)
+  })
+
+  it('脚本生成图片并落盘', async () => {
+    const { dir, configPath } = writeScriptConfig()
+    const outPath = join(dir, 'script-out.png')
+    const result = await runCli([CLI, '--prompt', '一只猫', '--out', outPath, '--json'], {
+      env: { ...process.env, AE_CONFIG: configPath },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const report = JSON.parse(result.stdout)
+    assert.equal(report.provider, 'script')
+    assert.equal(report.mode, 'text-to-image')
+    assert.ok(existsSync(outPath))
+  })
+
+  it('脚本失败时自动降级到 HTTP 模型', async () => {
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ b64_json: PNG_BASE64 }] }))
+    })
+    await new Promise((done) => server.listen(8810, '127.0.0.1', done))
+    try {
+      const dir = makeTempDir()
+      writeFileSync(join(dir, 'broken.mjs'), 'process.exit(1)\n', 'utf8')
+      const configPath = join(dir, 'ae.jsonc')
+      writeFileSync(configPath, JSON.stringify({
+        'ae-pptx': {
+          imageModel: {
+            script: './broken.mjs',
+            provider: 'openai',
+            baseUrl: 'http://127.0.0.1:8810/v1',
+            model: 'mock-image',
+            apiKeyEnv: 'MOCK_IMAGE_KEY',
+          },
+        },
+      }), 'utf8')
+      const outPath = join(dir, 'http-out.png')
+      const result = await runCli([CLI, '--prompt', '一只猫', '--out', outPath, '--json'], {
+        env: { ...process.env, AE_CONFIG: configPath, MOCK_IMAGE_KEY: 'sk-x' },
+      })
+      assert.equal(result.status, 0, result.stderr)
+      const report = JSON.parse(result.stdout)
+      assert.equal(report.provider, 'openai')
+      assert.ok(existsSync(outPath))
+      assert.match(result.stderr, /已自动降级/)
+    } finally {
+      await new Promise((done) => server.close(done))
+    }
+  })
+
+  it('全部生图方式失败后落 html-to-image 保底', async () => {
+    const { dir, configPath } = writeScriptConfig('process.exit(1)\n')
+    const outPath = join(dir, 'fallback.png')
+    const result = await runCli([CLI, '--prompt', '一只橘猫', '--out', outPath, '--json'], {
+      env: { ...process.env, AE_CONFIG: configPath, OPENAI_API_KEY: '' },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const report = JSON.parse(result.stdout)
+    assert.equal(report.fallback, 'html-to-image')
+    assert.ok(String(report.out).endsWith('.svg'))
+    assert.ok(existsSync(report.out))
+    assert.match(readFileSync(report.out, 'utf8'), /<svg/)
   })
 })

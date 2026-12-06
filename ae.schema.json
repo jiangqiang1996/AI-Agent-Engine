@@ -71,30 +71,34 @@
     },
     "ae-pptx": {
       "type": "object",
-      "description": "ae-pptx 技能的配图配置。imageModel 用于文生图配图；未配置时只走 HTML → SVG 图表产线",
+      "description": "ae-pptx 技能的配图配置。imageModel 用于文生图、图生图与图片编辑；未配置或不可用时自动降级到 HTML → SVG 图表产线",
       "additionalProperties": false,
       "properties": {
         "imageModel": {
           "type": "object",
-          "description": "文生图模型的「接入信息」。图片尺寸/质量/风格等生成参数不写在这里，由技能在调用时按版面需求提交（可写在提示词里）",
+          "description": "图片模型的「接入信息」。图片尺寸/质量/风格等生成参数不写在这里，由技能在调用时按版面需求提交（可写在提示词里）。全部字段可省略：默认走 gpt-image 官方接口",
           "additionalProperties": false,
           "properties": {
             "provider": {
               "type": "string",
               "enum": ["openai", "gemini", "dashscope", "custom"],
-              "description": "图片生成接口协议：openai=OpenAI 兼容网关，gemini=Gemini generateContent，dashscope=阿里云百炼，custom=自建/本地服务"
+              "description": "图片生成接口协议：openai=OpenAI 兼容网关（默认，含 gpt-image 官方与中转站），gemini=Gemini generateContent，dashscope=阿里云百炼，custom=自建/本地服务"
             },
             "baseUrl": {
               "type": "string",
-              "description": "服务地址，不带结尾斜杠。留空按 provider 取默认值"
+              "description": "服务地址，不带结尾斜杠。留空按 provider 取默认值（openai 默认 https://api.openai.com/v1，可改为任意 gpt-image 兼容中转站）"
             },
             "path": {
               "type": "string",
-              "description": "请求路径。留空按 provider 取默认值（openai 兼容默认 /images/generations）"
+              "description": "文生图请求路径。留空按 provider 取默认值（openai 兼容默认 /images/generations）"
+            },
+            "editPath": {
+              "type": "string",
+              "description": "图生图/图片编辑请求路径。留空按 provider 取默认值（openai 兼容默认 /images/edits）"
             },
             "model": {
               "type": "string",
-              "description": "图片模型名，如 gpt-image-1、gemini-3-pro-image-preview、qwen-image"
+              "description": "图片模型名，如 gpt-image-2.6-sunburst、gemini-3-pro-image-preview、qwen-image。留空使用内置默认模型"
             },
             "apiKey": {
               "type": "string",
@@ -122,57 +126,28 @@
               "type": "object",
               "description": "追加到请求头的字段",
               "additionalProperties": true
+            },
+            "modes": {
+              "type": "array",
+              "description": "显式声明图片模型支持的模式（覆盖按 provider/model 推断的结果）。html-to-image 始终可用，不需要声明",
+              "items": {
+                "type": "string",
+                "enum": ["text-to-image", "image-to-image", "image-edit"]
+              },
+              "uniqueItems": true
+            },
+            "script": {
+              "type": "string",
+              "description": "自定义图片脚本路径（相对 ae.jsonc 所在目录解析）。脚本从 stdin 读 JSON 请求、向 stdout 写 JSON 结果；配置后优先于 HTTP 产线，不可用时自动降级"
+            },
+            "scriptArgs": {
+              "type": "array",
+              "description": "传给自定义脚本的额外命令行参数",
+              "items": {
+                "type": "string"
+              }
             }
           }
-        }
-      }
-    },
-    "ae-qwen3-tts": {
-      "type": "object",
-      "description": "ae-qwen3-tts 技能的语音合成配置",
-      "additionalProperties": false,
-      "properties": {
-        "modelRoot": {
-          "type": "string",
-          "description": "模型根目录，留空表示用技能目录下的 models/"
-        },
-        "outputDir": {
-          "type": "string",
-          "description": "默认输出目录，留空表示用 <cwd>/ae/qwen3-tts/"
-        },
-        "modelVersion": {
-          "type": "string",
-          "enum": ["1.7b-fp32", "1.7b-bf16", "1.7b-auto", "0.6b-fp32", "0.6b-bf16", "0.6b-auto"],
-          "description": "持久化模型版本；未配置时技能必须先询问用户并写入该字段"
-        },
-        "device": {
-          "type": "string",
-          "pattern": "^(auto|cpu|cuda(:[0-9]+)?)$",
-          "description": "默认设备：auto / cuda / cuda:N / cpu"
-        },
-        "dtype": {
-          "type": "string",
-          "enum": ["auto", "bfloat16", "float16", "float32"],
-          "description": "默认精度，auto=GPU 用 bf16、CPU 用 float32"
-        },
-        "attnImpl": {
-          "type": "string",
-          "enum": ["auto", "sdpa", "flash_attention_2", "eager", "flex_attention"],
-          "description": "默认注意力实现"
-        },
-        "quantization": {
-          "type": "string",
-          "enum": [
-            "none",
-            "torchao-int8-weight-only",
-            "torchao-int8-dynamic",
-            "torchao-int4-weight-only",
-            "bnb-8bit",
-            "bnb-4bit",
-            "quanto-int8",
-            "hqq-int4"
-          ],
-          "description": "可选量化后端，与 modelVersion 正交；缺省 none"
         }
       }
     }

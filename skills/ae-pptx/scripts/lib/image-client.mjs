@@ -1,32 +1,71 @@
 /**
- * 文生图模型调用客户端（零依赖，Node 标准库）
+ * 图片模型调用客户端（零依赖，Node 标准库）
  *
- * 支持的 provider：
- *   - openai    ：OpenAI 兼容的 POST {baseUrl}/images/generations
- *                 （OpenAI / 硅基流动 / OneAPI / NewAPI / vLLM 网关等）
- *   - gemini    ：POST {baseUrl}/models/{model}:generateContent（responseModalities=IMAGE）
+ * 配图模式：
+ *   - html-to-image ：HTML/SVG 图表（由 html-to-svg.mjs 完成，不需要图片模型）
+ *   - text-to-image ：纯提示词生成
+ *   - image-to-image：给参考图整体重绘 / 风格迁移
+ *   - image-edit    ：原图 + mask 局部编辑
+ *
+ * 支持的 provider（HTTP 产线）：
+ *   - openai    ：OpenAI 兼容接口
+ *                 文生图 POST {baseUrl}/images/generations（JSON）
+ *                 图生图/编辑 POST {baseUrl}/images/edits（multipart：image[] / mask）
+ *                 （OpenAI 官方 / 任意 gpt-image 兼容中转站）
+ *   - gemini    ：POST {baseUrl}/models/{model}:generateContent
+ *                 （文本 + inlineData 参考图，responseModalities=IMAGE）
  *   - dashscope ：POST {baseUrl}/services/aigc/text2image/image-synthesis（阿里云百炼）
  *   - custom    ：自建 / 本地 HTTP 服务，请求体为 OpenAI 风格，响应按常见键位提取
+ *
+ * 自定义脚本产线：
+ *   - imageModel.script 指向用户自己的脚本：stdin 收 JSON 请求，stdout 回 JSON。
+ *   - 能力探测：{ action: "capabilities" } → { ok: true, modes: [...] }
+ *   - 生成请求：{ action: "generate", mode, prompt, out, input, mask, ... }
  *
  * 安全约定：
  *   - 密钥只从环境变量读取，配置文件里只写环境变量名
  *   - 密钥不会出现在日志、报错信息或 --dry-run 输出中
  *   - 下载远程图片时，只有当图片地址与 baseUrl 同源才会附带鉴权头
+ *   - 自定义脚本只从配置显式启用，密钥经环境变量继承，不进命令行参数
  *
  * 配置边界（重要）：
- *   - **配置只写「模型接入信息」**：provider / baseUrl / path / model / apiKeyEnv /
- *     timeoutSec / responsePath / headers / body
+ *   - **配置只写「模型接入信息」**：provider / baseUrl / path / editPath / model /
+ *     apiKeyEnv / timeoutSec / responsePath / headers / body / modes / script / scriptArgs
  *   - **生成参数（尺寸 size、质量 quality、风格 style、反向提示词 negativePrompt）
  *     一律由调用方（技能）在调用时传入**，不写进配置文件。
  *   - 配置里出现 `imageModel` 之外的键会被判为**非法配置项**并报错，
  *     与 ae.schema.json 的 `additionalProperties: false` 同一口径。
  */
 
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, resolve } from 'node:path'
+
 import { getSkillConfig } from './ae-config.mjs'
 import { resolveOwningSkillName } from './ae-paths.mjs'
+import { probeScriptCapabilities, runImageScript } from './image-script.mjs'
 
 /** 支持的 provider 列表 */
 export const SUPPORTED_PROVIDERS = ['openai', 'gemini', 'dashscope', 'custom']
+
+/** 不需要图片模型的 HTML/SVG 产线 */
+export const HTML_IMAGE_MODE = 'html-to-image'
+
+/** 需要图片模型的配图模式 */
+export const IMAGE_MODES = ['text-to-image', 'image-to-image', 'image-edit']
+
+/** 全部配图模式 */
+export const ALL_IMAGE_MODES = [HTML_IMAGE_MODE, ...IMAGE_MODES]
+
+/** 未配置 provider 时的默认协议：OpenAI 兼容（gpt-image 官方接口） */
+export const DEFAULT_PROVIDER = 'openai'
+
+/**
+ * 未配置 model 时的默认模型。
+ *
+ * gpt-image 官方当前以带快照后缀的型号发布；用户可在 ae.jsonc 里改成
+ * 任意 gpt-image 兼容中转站支持的模型名。
+ */
+export const DEFAULT_MODEL = 'gpt-image-2.6-sunburst'
 
 /** 各 provider 的默认密钥环境变量名 */
 const DEFAULT_KEY_ENV = {
@@ -52,16 +91,25 @@ const DEFAULT_PATH = {
   dashscope: '/services/aigc/text2image/image-synthesis',
 }
 
+/** 各 provider 的默认图生图 / 图片编辑路径（空表示不支持） */
+const DEFAULT_EDIT_PATH = {
+  openai: '/images/edits',
+  custom: '/images/edits',
+  gemini: '',
+  dashscope: '',
+}
+
 /**
  * `ae.jsonc` 的 `imageModel` 分片里合法的键。
  *
- * 与 ae.schema.json 的 `ae-pptx.imageModel` 保持同一份清单：
+ * 与 ae.schema.json 中本技能的 `imageModel` 定义保持同一份清单：
  * 只放「模型接入信息」，生成参数（尺寸 / 质量 / 风格…）一律在调用时传。
  */
 export const KNOWN_IMAGE_MODEL_KEYS = new Set([
   'provider',
   'baseUrl',
   'path',
+  'editPath',
   'model',
   'apiKey',
   'apiKeyEnv',
@@ -69,6 +117,9 @@ export const KNOWN_IMAGE_MODEL_KEYS = new Set([
   'responsePath',
   'body',
   'headers',
+  'modes',
+  'script',
+  'scriptArgs',
 ])
 
 /**
@@ -98,13 +149,16 @@ const DEFAULT_SIZE = {
  * dall-e-3：     1024x1024 / 1792x1024 / 1024x1792（发 1536x1024 会被拒）
  */
 const OPENAI_SIZE_SETS = {
-  'gpt-image-1': {
+  'gpt-image': {
     '1:1': '1024x1024',
     '3:2': '1536x1024',
     '2:3': '1024x1536',
     '16:9': '1536x1024',
     '9:16': '1024x1536',
     '4:3': '1536x1024',
+  },
+  'dall-e-2': {
+    '1:1': '1024x1024',
   },
   'dall-e-3': {
     '1:1': '1024x1024',
@@ -121,7 +175,7 @@ const DALL_E_3_SIZES = ['1024x1024', '1792x1024', '1024x1792']
 
 /** 宽高比 → 该 provider 实际支持的尺寸（openai 兼容 / dashscope） */
 const ASPECT_TO_SIZE = {
-  openai: OPENAI_SIZE_SETS['gpt-image-1'],
+  openai: OPENAI_SIZE_SETS['gpt-image'],
   dashscope: {
     '1:1': '1328*1328',
     '16:9': '1664*928',
@@ -143,7 +197,13 @@ const ASPECT_TO_SIZE = {
 function sizeTableFor(provider, model) {
   if (provider === 'openai') {
     const key = String(model ?? '').trim().toLowerCase()
-    return OPENAI_SIZE_SETS[key] ?? OPENAI_SIZE_SETS['gpt-image-1']
+    if (key.startsWith('dall-e-3')) {
+      return OPENAI_SIZE_SETS['dall-e-3']
+    }
+    if (key.startsWith('dall-e-2')) {
+      return OPENAI_SIZE_SETS['dall-e-2']
+    }
+    return OPENAI_SIZE_SETS['gpt-image']
   }
   return ASPECT_TO_SIZE[provider] ?? ASPECT_TO_SIZE.openai
 }
@@ -156,7 +216,8 @@ function sizeTableFor(provider, model) {
  * @returns {string}
  */
 function defaultSizeFor(provider, model) {
-  if (provider === 'openai' && String(model ?? '').trim().toLowerCase() === 'dall-e-3') {
+  const key = String(model ?? '').trim().toLowerCase()
+  if (provider === 'openai' && (key.startsWith('dall-e-3') || key.startsWith('dall-e-2'))) {
     return '1024x1024'
   }
   return DEFAULT_SIZE[provider] ?? DEFAULT_SIZE.openai
@@ -211,28 +272,57 @@ export function resolveImageModelConfig(options = {}) {
     ? value.imageModel
     : {}
 
-  const provider = String(raw.provider ?? '').trim().toLowerCase()
-  const model = String(raw.model ?? '').trim()
+  const provider = String(raw.provider ?? '').trim().toLowerCase() || DEFAULT_PROVIDER
+  const model = String(raw.model ?? '').trim() || DEFAULT_MODEL
   const baseUrl = normalizeBaseUrl(raw.baseUrl || DEFAULT_BASE_URL[provider] || '')
   const path = raw.path === undefined || raw.path === null || raw.path === ''
     ? (DEFAULT_PATH[provider] ?? '/images/generations')
     : String(raw.path)
+  const editPath = raw.editPath === undefined || raw.editPath === null || raw.editPath === ''
+    ? (DEFAULT_EDIT_PATH[provider] ?? '')
+    : String(raw.editPath)
 
+  // 自定义脚本：相对 ae.jsonc 所在目录解析；脚本存在时不强制要求 HTTP 接入信息
+  const rawScript = String(raw.script ?? '').trim()
+  const scriptBase = configPath ? dirname(configPath) : resolve(options.cwd ?? process.cwd())
+  const script = rawScript
+    ? (isAbsolute(rawScript) ? rawScript : resolve(scriptBase, rawScript))
+    : ''
+  const scriptArgs = Array.isArray(raw.scriptArgs) ? raw.scriptArgs.map((item) => String(item)) : []
+  const scriptExists = Boolean(script) && existsSync(script)
+
+  // 模式声明（可选）：覆盖按 provider/model 推断出的能力
+  const modes = []
   const problems = []
   const warnings = []
   if (parseError) {
     problems.push(parseError)
   }
-  if (!provider) {
-    problems.push('ae.jsonc 中未配置 ' + skillKey + '.imageModel.provider')
-  } else if (!SUPPORTED_PROVIDERS.includes(provider)) {
-    problems.push('不支持的 provider：' + provider + '（可用：' + SUPPORTED_PROVIDERS.join(' / ') + '）')
+  if (rawScript && !scriptExists) {
+    warnings.push(skillKey + '.imageModel.script 指向的脚本不存在：' + script + '，已自动降级到其它图片生成方式')
   }
-  if (!model) {
-    problems.push('ae.jsonc 中未配置 ' + skillKey + '.imageModel.model')
+  if (raw.modes !== undefined) {
+    if (!Array.isArray(raw.modes)) {
+      problems.push(skillKey + '.imageModel.modes 必须是数组')
+    } else {
+      for (const item of raw.modes) {
+        const mode = String(item ?? '').trim()
+        if (!IMAGE_MODES.includes(mode)) {
+          problems.push(skillKey + '.imageModel.modes 含不支持的模式：' + mode + '（可用：' + IMAGE_MODES.join(' / ') + '）')
+        } else if (!modes.includes(mode)) {
+          modes.push(mode)
+        }
+      }
+    }
+  }
+
+  // HTTP 接入信息的问题：脚本可用时只降为警告（脚本是主产线，其它方式可兜底）
+  const httpProblems = []
+  if (!SUPPORTED_PROVIDERS.includes(provider)) {
+    httpProblems.push('不支持的 provider：' + provider + '（可用：' + SUPPORTED_PROVIDERS.join(' / ') + '）')
   }
   if (!baseUrl) {
-    problems.push('ae.jsonc 中未配置 ' + skillKey + '.imageModel.baseUrl')
+    httpProblems.push('ae.jsonc 中未配置 ' + skillKey + '.imageModel.baseUrl')
   }
 
   // 密钥来源：apiKey（直接配置） > apiKeyEnv（环境变量名，或误写成密钥本身）
@@ -251,7 +341,7 @@ export function resolveImageModelConfig(options = {}) {
       apiKey = env[rawApiKeyEnv] ?? ''
       apiKeySource = apiKey ? 'env' : ''
       if (!apiKey) {
-        problems.push('环境变量 ' + rawApiKeyEnv + ' 未设置（也可直接在 ae.jsonc 的 apiKey 里写密钥）')
+        httpProblems.push('环境变量 ' + rawApiKeyEnv + ' 未设置（也可直接在 ae.jsonc 的 apiKey 里写密钥）')
       }
     } else {
       // 不是合法环境变量名 → 当作密钥本身使用
@@ -265,10 +355,16 @@ export function resolveImageModelConfig(options = {}) {
       apiKeyEnv = fallbackEnv
       apiKey = env[fallbackEnv] ?? ''
       apiKeySource = apiKey ? 'env' : ''
-      if (!apiKey && provider && model && baseUrl) {
-        problems.push('环境变量 ' + fallbackEnv + ' 未设置（也可直接在 ae.jsonc 的 apiKey 里写密钥）')
+      if (!apiKey && SUPPORTED_PROVIDERS.includes(provider) && baseUrl) {
+        httpProblems.push('环境变量 ' + fallbackEnv + ' 未设置（也可直接在 ae.jsonc 的 apiKey 里写密钥）')
       }
     }
+  }
+
+  if (scriptExists) {
+    warnings.push(...httpProblems)
+  } else {
+    problems.push(...httpProblems)
   }
 
   // 配置里出现 imageModel 之外的未知键：一律报错。
@@ -287,14 +383,20 @@ export function resolveImageModelConfig(options = {}) {
   }
 
   return {
-    configured: problems.length === 0,
+    configured: problems.length === 0 && (scriptExists || Boolean(apiKey)),
     provider,
     model,
     baseUrl,
     path,
+    editPath,
     apiKeyEnv,
     apiKey,
     apiKeySource,
+    modes,
+    script: scriptExists ? script : '',
+    scriptConfigured: Boolean(script),
+    scriptExists,
+    scriptArgs,
     timeoutSec: Number(raw.timeoutSec) > 0 ? Number(raw.timeoutSec) : 180,
     responsePath: String(raw.responsePath ?? ''),
     extraBody: raw.body && typeof raw.body === 'object' && !Array.isArray(raw.body) ? raw.body : {},
@@ -302,6 +404,140 @@ export function resolveImageModelConfig(options = {}) {
     configPath,
     configSource: source,
     problems,
+    warnings,
+  }
+}
+
+/**
+ * HTTP 产线支持的配图模式。
+ *
+ * 按 provider + model 推断，`imageModel.modes` 可显式覆盖：
+ *   - openai gpt-image 系列：文生图 + 图生图 + 图片编辑（generations / edits）
+ *   - openai dall-e-2      ：文生图 + 图片编辑
+ *   - openai dall-e-3      ：仅文生图
+ *   - gemini               ：文生图 + 图生图（inlineData 参考图）
+ *   - dashscope / custom   ：默认仅文生图
+ *
+ * @param {object} config resolveImageModelConfig 的结果
+ * @returns {string[]}
+ */
+export function httpModesFor(config = {}) {
+  if (Array.isArray(config.modes) && config.modes.length > 0) {
+    return [...config.modes]
+  }
+  const provider = String(config.provider ?? DEFAULT_PROVIDER).toLowerCase()
+  const model = String(config.model ?? '').toLowerCase()
+  if (provider === 'openai') {
+    if (model.startsWith('dall-e-3')) {
+      return ['text-to-image']
+    }
+    if (model.startsWith('dall-e-2')) {
+      return ['text-to-image', 'image-edit']
+    }
+    return [...IMAGE_MODES]
+  }
+  if (provider === 'gemini') {
+    return ['text-to-image', 'image-to-image']
+  }
+  return ['text-to-image']
+}
+
+/**
+ * 解析本次请求的配图模式。
+ *
+ * 显式 `--mode` 优先；否则按输入推断：带 mask → image-edit，
+ * 带参考图 → image-to-image，都没有 → text-to-image。
+ *
+ * @param {object} [options]
+ * @param {string} [options.mode]
+ * @param {string[]} [options.inputs]
+ * @param {string} [options.mask]
+ * @returns {string}
+ */
+export function resolveMode(options = {}) {
+  const explicit = String(options.mode ?? '').trim()
+  if (explicit) {
+    if (explicit === HTML_IMAGE_MODE) {
+      throw new Error('html-to-image 由 html-to-svg.mjs 完成，不能交给图片模型')
+    }
+    if (!IMAGE_MODES.includes(explicit)) {
+      throw new Error('不支持的配图模式：' + explicit + '（可用：' + IMAGE_MODES.join(' / ') + '）')
+    }
+    return explicit
+  }
+  if (options.mask) {
+    return 'image-edit'
+  }
+  if (Array.isArray(options.inputs) && options.inputs.length > 0) {
+    return 'image-to-image'
+  }
+  return 'text-to-image'
+}
+
+/**
+ * 探测当前可用的全部配图模式。
+ *
+ * HTML/SVG 产线始终可用；自定义脚本探测失败时自动降级到 HTTP 产线，
+ * 两条图片模型产线都不可用时只剩 html-to-image。
+ *
+ * @param {object} config resolveImageModelConfig 的结果
+ * @param {object} [options]
+ * @param {Function} [options.probeScript] 依赖注入（测试用）
+ * @param {string} [options.cwd]
+ * @returns {Promise<{ diffusion: object, modes: Record<string, boolean>, allModes: string[], warnings: string[] }>}
+ */
+export async function resolveImageCapabilities(config, options = {}) {
+  const modes = {}
+  for (const mode of ALL_IMAGE_MODES) {
+    modes[mode] = mode === HTML_IMAGE_MODE
+  }
+  const producers = []
+  const warnings = []
+
+  if (config?.script) {
+    let scriptModes = Array.isArray(config.modes) && config.modes.length > 0 ? [...config.modes] : []
+    if (scriptModes.length === 0) {
+      try {
+        const probe = typeof options.probeScript === 'function' ? options.probeScript : probeScriptCapabilities
+        const probed = await probe({
+          script: config.script,
+          scriptArgs: config.scriptArgs,
+          timeoutSec: config.timeoutSec,
+          cwd: options.cwd,
+        })
+        scriptModes = (probed ?? []).filter((mode) => IMAGE_MODES.includes(mode))
+        if (scriptModes.length === 0) {
+          warnings.push('自定义图片脚本没有声明任何可用模式，已自动降级到其它图片生成方式')
+        }
+      } catch (error) {
+        warnings.push('自定义图片脚本不可用：' + error.message + '，已自动降级到其它图片生成方式')
+      }
+    }
+    if (scriptModes.length > 0) {
+      producers.push({ type: 'script', source: config.script, modes: scriptModes })
+    }
+  }
+
+  if (config?.apiKey) {
+    producers.push({ type: 'http', source: config.provider, modes: httpModesFor(config) })
+  }
+
+  for (const producer of producers) {
+    for (const mode of producer.modes) {
+      modes[mode] = true
+    }
+  }
+
+  return {
+    diffusion: {
+      available: producers.length > 0,
+      provider: config?.provider ?? null,
+      model: config?.model ?? null,
+      script: producers.some((producer) => producer.type === 'script') ? config.script : null,
+      producers,
+    },
+    modes,
+    allModes: ALL_IMAGE_MODES.filter((mode) => modes[mode]),
     warnings,
   }
 }
@@ -653,8 +889,48 @@ export function buildPrompt(config, options) {
   return prompt
 }
 
-/** 组装请求（provider 相关） */
+/** 按扩展名推断上传文件的 MIME */
+function mimeOfPath(filePath) {
+  const ext = extname(String(filePath ?? '')).toLowerCase()
+  if (ext === '.jpg' || ext === '.jpeg') {
+    return 'image/jpeg'
+  }
+  if (ext === '.webp') {
+    return 'image/webp'
+  }
+  if (ext === '.gif') {
+    return 'image/gif'
+  }
+  if (ext === '.svg') {
+    return 'image/svg+xml'
+  }
+  return 'image/png'
+}
+
+/** 把 multipart 表单描述成可打印对象（--dry-run 用） */
+export function describeMultipart(form) {
+  const fields = {}
+  const files = []
+  for (const [name, value] of form.entries()) {
+    if (typeof value === 'string') {
+      fields[name] = value
+    } else {
+      files.push({ field: name, file: value.name, type: value.type, bytes: value.size })
+    }
+  }
+  return { fields, files }
+}
+
+/** 组装请求（按模式分派：文生图 / 图生图 / 图片编辑） */
 export function buildRequest(config, options) {
+  const mode = resolveMode(options)
+  return mode === 'text-to-image'
+    ? buildTextRequest(config, options)
+    : buildEditRequest(config, options, mode)
+}
+
+/** 文生图请求 */
+function buildTextRequest(config, options) {
   const prompt = buildPrompt(config, options)
   const size = String(options.size ?? '').trim()
   const quality = String(options.quality ?? '').trim()
@@ -676,7 +952,7 @@ export function buildRequest(config, options) {
       body.generationConfig.imageConfig = { aspectRatio: String(options.aspect) }
     }
     const url = joinUrl(config.baseUrl, '/models/' + config.model + ':generateContent')
-    return { url, method: 'POST', headers, body }
+    return { url, method: 'POST', headers, body, multipart: false }
   }
 
   headers.Authorization = 'Bearer ' + config.apiKey
@@ -710,6 +986,96 @@ export function buildRequest(config, options) {
     method: 'POST',
     headers,
     body,
+    multipart: false,
+  }
+}
+
+/** 图生图 / 图片编辑请求 */
+function buildEditRequest(config, options, mode) {
+  const prompt = buildPrompt(config, options)
+  const size = String(options.size ?? '').trim()
+  const quality = String(options.quality ?? '').trim()
+  const inputs = Array.isArray(options.inputs) ? options.inputs : []
+
+  if (inputs.length === 0) {
+    throw new Error(mode + ' 需要至少一个 --input 参考图')
+  }
+  if (mode === 'image-edit' && inputs.length !== 1) {
+    throw new Error('image-edit 只接受一个 --input 原图')
+  }
+  if (mode === 'image-edit' && !options.mask) {
+    throw new Error('image-edit 需要 --mask 指定编辑区域（只做整体重绘请用 image-to-image）')
+  }
+
+  if (config.provider === 'gemini') {
+    if (options.mask) {
+      throw new Error('gemini 不支持 mask 局部编辑，请改用 image-to-image 或去掉 --mask')
+    }
+    const headers = {
+      'Content-Type': 'application/json',
+      ...config.extraHeaders,
+      'x-goog-api-key': config.apiKey,
+    }
+    const parts = [{ text: prompt }]
+    for (const input of inputs) {
+      parts.push({
+        inlineData: {
+          mimeType: mimeOfPath(input),
+          data: readFileSync(input).toString('base64'),
+        },
+      })
+    }
+    const body = {
+      contents: [{ parts }],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+      },
+      ...config.extraBody,
+    }
+    if (options.aspect) {
+      body.generationConfig.imageConfig = { aspectRatio: String(options.aspect) }
+    }
+    const url = joinUrl(config.baseUrl, '/models/' + config.model + ':generateContent')
+    return { url, method: 'POST', headers, body, multipart: false }
+  }
+
+  if (!config.editPath) {
+    throw new Error('provider ' + config.provider + ' 未配置图生图/编辑端点（imageModel.editPath）')
+  }
+
+  const headers = {
+    ...config.extraHeaders,
+    Authorization: 'Bearer ' + config.apiKey,
+  }
+  const form = new FormData()
+  form.append('model', config.model)
+  form.append('prompt', prompt)
+  form.append('n', '1')
+  if (size) {
+    form.append('size', size)
+  }
+  if (quality) {
+    form.append('quality', quality)
+  }
+  for (const input of inputs) {
+    form.append('image[]', new Blob([readFileSync(input)], { type: mimeOfPath(input) }), basename(input))
+  }
+  if (options.mask) {
+    form.append('mask', new Blob([readFileSync(options.mask)], { type: mimeOfPath(options.mask) }), basename(options.mask))
+  }
+  for (const [key, value] of Object.entries(config.extraBody ?? {})) {
+    if (value === undefined || value === null) {
+      continue
+    }
+    form.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value))
+  }
+
+  return {
+    url: joinUrl(config.baseUrl, config.editPath),
+    method: 'POST',
+    headers,
+    body: form,
+    multipart: true,
   }
 }
 
@@ -855,59 +1221,8 @@ async function downloadImage(url, config, timeoutMs) {
   }
 }
 
-/**
- * 调用文生图模型生成图片。
- *
- * @param {object} options
- * @param {string} options.prompt 提示词
- * @param {object} options.config resolveImageModelConfig 的结果
- * @param {string} [options.size] 本次请求的图片尺寸（由调用方决定）
- * @param {string} [options.aspect] 本次请求的宽高比（由调用方决定）
- * @param {string} [options.quality] 质量档位
- * @param {string} [options.style] 风格描述
- * @param {string} [options.negativePrompt] 反向提示词
- * @param {boolean} [options.dryRun] 只构造请求，不发出
- * @returns {Promise<object>} { buffer, mimeType, provider, model, url, request, pixels }
- */
-export async function generateImage(options) {
-  const config = options.config
-  if (!config || !config.configured) {
-    const reasons = config?.problems?.length ? config.problems.join('；') : '未配置图片模型'
-    throw new Error('图片模型不可用：' + reasons)
-  }
-  const request = buildRequest(config, options)
-  if (options.dryRun) {
-    return {
-      dryRun: true,
-      provider: config.provider,
-      model: config.model,
-      url: request.url,
-      method: request.method,
-      body: request.body,
-      headers: Object.keys(request.headers),
-    }
-  }
-
-  const timeoutMs = Math.max(5, Number(options.timeoutSec || config.timeoutSec)) * 1000
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  let response
-  try {
-    response = await fetch(request.url, {
-      method: request.method,
-      headers: request.headers,
-      body: JSON.stringify(request.body),
-      signal: controller.signal,
-    })
-  } catch (error) {
-    clearTimeout(timer)
-    if (error.name === 'AbortError') {
-      throw new Error('图片模型调用超时（' + Math.round(timeoutMs / 1000) + 's）')
-    }
-    throw new Error('图片模型调用失败：' + error.message)
-  }
-  clearTimeout(timer)
-
+/** 从 HTTP 响应里解析图片（base64 / data-URI / URL） */
+async function readHttpImage({ response, config, timeoutMs }) {
   const text = await response.text()
   if (!response.ok) {
     throw new Error('图片模型返回 HTTP ' + response.status + '：' + text.slice(0, 400))
@@ -940,8 +1255,6 @@ export async function generateImage(options) {
       buffer: downloaded.buffer,
       mimeType: downloaded.mimeType || 'image/png',
       extension: extensionFor(downloaded.mimeType),
-      provider: config.provider,
-      model: config.model,
       url: found.value,
       pixels: detectImageSize(downloaded.buffer),
     }
@@ -967,8 +1280,216 @@ export async function generateImage(options) {
     buffer,
     mimeType,
     extension: extensionFor(mimeType),
-    provider: config.provider,
-    model: config.model,
     pixels: detectImageSize(buffer),
   }
+}
+
+/** 用 HTTP 图片模型生成 */
+async function generateWithHttp({ config, options, mode }) {
+  const request = buildRequest(config, { ...options, mode })
+  if (options.dryRun) {
+    return {
+      dryRun: true,
+      provider: config.provider,
+      model: config.model,
+      url: request.url,
+      method: request.method,
+      body: request.multipart ? describeMultipart(request.body) : request.body,
+      headers: Object.keys(request.headers),
+    }
+  }
+
+  const timeoutMs = Math.max(5, Number(options.timeoutSec || config.timeoutSec)) * 1000
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let response
+  try {
+    response = await fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.multipart ? request.body : JSON.stringify(request.body),
+      signal: controller.signal,
+    })
+  } catch (error) {
+    clearTimeout(timer)
+    if (error.name === 'AbortError') {
+      throw new Error('图片模型调用超时（' + Math.round(timeoutMs / 1000) + 's）')
+    }
+    throw new Error('图片模型调用失败：' + error.message)
+  }
+  clearTimeout(timer)
+
+  const image = await readHttpImage({ response, config, timeoutMs })
+  return {
+    ...image,
+    provider: config.provider,
+    model: config.model,
+    writtenByScript: false,
+  }
+}
+
+/** 脚本是否声明支持该模式（未声明时按配置或全部模式乐观尝试） */
+function scriptSupportsMode(config, mode, knownModes) {
+  const modes = Array.isArray(knownModes) && knownModes.length > 0
+    ? knownModes
+    : (Array.isArray(config.modes) && config.modes.length > 0 ? config.modes : IMAGE_MODES)
+  return modes.includes(mode)
+}
+
+/** 用自定义脚本生成 */
+async function generateWithScript({ config, options, mode }) {
+  const outPath = options.outPath
+  if (!outPath) {
+    throw new Error('自定义脚本需要 --out 输出路径')
+  }
+  const request = {
+    action: 'generate',
+    mode,
+    prompt: buildPrompt(config, options),
+    out: outPath,
+    input: Array.isArray(options.inputs) ? options.inputs : [],
+  }
+  if (mode === 'image-edit' && options.mask) {
+    request.mask = options.mask
+  }
+  if (options.size) {
+    request.size = options.size
+  }
+  if (options.aspect) {
+    request.aspect = options.aspect
+  }
+  if (options.quality) {
+    request.quality = options.quality
+  }
+  if (options.style) {
+    request.style = options.style
+  }
+  if (options.negativePrompt) {
+    request.negativePrompt = options.negativePrompt
+  }
+
+  if (options.dryRun) {
+    return {
+      dryRun: true,
+      provider: 'script',
+      model: config.model,
+      url: config.script,
+      method: 'script',
+      body: request,
+      headers: [],
+    }
+  }
+
+  const response = await runImageScript({
+    script: config.script,
+    scriptArgs: config.scriptArgs,
+    request,
+    timeoutSec: options.timeoutSec || config.timeoutSec,
+    cwd: options.cwd,
+  })
+  if (!response || response.ok === false) {
+    throw new Error('自定义图片脚本失败：' + (response?.error || '未知错误'))
+  }
+  const out = response.out ? resolve(dirname(outPath), String(response.out)) : outPath
+  const buffer = readFileSync(out)
+  const mimeType = String(response.mimeType ?? '') || mimeOfPath(out)
+  return {
+    buffer,
+    mimeType,
+    extension: extensionFor(mimeType),
+    provider: 'script',
+    model: config.model,
+    url: out,
+    pixels: detectImageSize(buffer),
+    writtenByScript: true,
+    outPath: out,
+  }
+}
+
+/**
+ * 生成配图。
+ *
+ * 自动降级顺序：
+ *   1. 请求的模式 → 更低一级的模式（image-edit → image-to-image → text-to-image）
+ *   2. 同一模式内：自定义脚本 → HTTP 图片模型
+ * 全部失败时抛出带 `fallbackHtml: true` 的错误，
+ * 由调用方（命令行）落到 html-to-image 保底。
+ *
+ * @param {object} options
+ * @param {string} options.prompt 提示词
+ * @param {object} options.config resolveImageModelConfig 的结果
+ * @param {string} [options.mode] 配图模式（缺省按 inputs / mask 推断）
+ * @param {string[]} [options.modes] 已探测到的可用模式（脚本能力）
+ * @param {string[]} [options.inputs] 参考图 / 原图路径
+ * @param {string} [options.mask] 局部编辑 mask 路径
+ * @param {string} [options.outPath] 输出路径（自定义脚本必需）
+ * @param {string} [options.size] 本次请求的图片尺寸（由调用方决定）
+ * @param {string} [options.aspect] 本次请求的宽高比（由调用方决定）
+ * @param {string} [options.quality] 质量档位
+ * @param {string} [options.style] 风格描述
+ * @param {string} [options.negativePrompt] 反向提示词
+ * @param {boolean} [options.dryRun] 只构造请求，不发出
+ * @returns {Promise<object>} { buffer, mimeType, provider, model, url, pixels, mode, degradedFrom }
+ */
+export async function generateImage(options) {
+  const config = options.config
+  if (!config || !config.configured) {
+    const reasons = config?.problems?.length ? config.problems.join('；') : '未配置图片模型'
+    throw new Error('图片模型不可用：' + reasons)
+  }
+
+  const requestedMode = resolveMode(options)
+  const chain = requestedMode === 'image-edit'
+    ? ['image-edit', 'image-to-image', 'text-to-image']
+    : requestedMode === 'image-to-image'
+      ? ['image-to-image', 'text-to-image']
+      : ['text-to-image']
+
+  const producers = []
+  if (config.script) {
+    producers.push('script')
+  }
+  if (config.apiKey) {
+    producers.push('http')
+  }
+  if (producers.length === 0) {
+    const error = new Error('图片模型不可用：没有可用的自定义脚本或 HTTP 接入信息')
+    error.fallbackHtml = true
+    throw error
+  }
+
+  const attempts = []
+  for (const mode of chain) {
+    for (const producer of producers) {
+      if (producer === 'script' && !scriptSupportsMode(config, mode, options.modes)) {
+        continue
+      }
+      if (producer === 'http' && !httpModesFor(config).includes(mode)) {
+        continue
+      }
+      const attemptOptions = { ...options, mode }
+      if (mode !== 'image-edit') {
+        delete attemptOptions.mask
+      }
+      try {
+        const result = producer === 'script'
+          ? await generateWithScript({ config, options: attemptOptions, mode })
+          : await generateWithHttp({ config, options: attemptOptions, mode })
+        return {
+          ...result,
+          mode,
+          degradedFrom: mode === requestedMode ? null : requestedMode,
+        }
+      } catch (error) {
+        attempts.push({ producer, mode, error: error.message })
+      }
+    }
+  }
+
+  const error = new Error(
+    '图片生成失败：' + attempts.map((attempt) => attempt.producer + '/' + attempt.mode + ' → ' + attempt.error).join('；'),
+  )
+  error.attempts = attempts
+  error.fallbackHtml = true
+  throw error
 }

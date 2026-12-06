@@ -1,16 +1,16 @@
 # 编辑器使用指南（Vue 3 设计画布）
 
-编辑态是由技能脚本生成的**项目级 npm 项目** `<项目根>/ae/spec/.editor/`：
-Vue 3 + Vite + 自建 DOM 设计画布。一个项目装一次，通过 `.editor.json` 指向当前需求工作区。
+编辑态是每个需求工作区自带的**可运行 npm 项目** `<工作区>/.editor/`：
+Vue 3 + Vite + 自建 DOM 设计画布。每个需求一份，新需求从上一个需求继承，工作区就是编辑器的父目录。
 
 ## 初始化与启动
 
 ```bash
-# 在项目根执行：创建 / 复用 .editor，并指向（必要时创建）目标工作区
+# 在项目根执行：创建（必要时）目标工作区，并在其中安装编辑器
 node <技能目录>/scripts/spec.mjs editor --date 20251128 --name system-mgmt-v1
 
-cd ae/spec/.editor
-npm install       # 首次或 --force 重建后
+cd ae/spec/20251128/system-mgmt-v1/.editor
+npm install       # 首次或 --force 重新播种后
 npm run dev       # http://127.0.0.1:5173
 ```
 
@@ -20,9 +20,10 @@ npm run dev       # http://127.0.0.1:5173
 | `npm run check` | 只读检查：渲染自检 + 一致性 + 素材；不写任何文件 |
 | `npm run build` | 检查通过后生成 `<工作区>/dist/spec.html` + `spec.json`；失败不写产物 |
 
-切换要编辑的需求工作区：重跑 `spec.mjs editor --date <新日期> --name <新需求名>`，
-它会**复用** `.editor/`（不重装依赖、不覆盖内容），只更新 `.editor.json`；**重启 `npm run dev`** 让新工作区生效。
-需要整体重建编辑器时加 `--force`（只重建工具目录，不动任何需求工作区）。
+新需求继承上一需求：再次运行 `spec.mjs editor --date <新日期> --name <新需求名>` 时，若新工作区还没有编辑器，
+默认复制最近一个需求工作区的 `.editor/`（保留上一期的二次开发成果），再在新副本里继续改；旧需求不受影响。
+`--from <date>/<需求名>` 可指定继承来源，`--force` 丢弃当前副本重新播种。
+复制会跳过 `node_modules/`、`dist/`、`.vite/`，到新目录重新 `npm install` 即可。
 
 ## 编辑器目录结构
 
@@ -34,7 +35,8 @@ npm run dev       # http://127.0.0.1:5173
 | `catalog/` | 内置组件 / 图表模块（随编辑器分发） |
 | `src/` | Vue 应用与纯逻辑模块（下表） |
 | `tools/` | `context.mjs`（工作区定位）、`build.mjs` / `check.mjs`（CLI 转发） |
-| `.editor.json` | 只记录 `date` / `name`，不含任何绝对路径 |
+
+> 编辑器没有额外配置文件：工作区就是 `.editor/` 的父目录，`date` / `name` 全部从路径推导。
 
 | 源文件 | 职责 |
 |---|---|

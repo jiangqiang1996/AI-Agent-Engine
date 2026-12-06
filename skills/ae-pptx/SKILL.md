@@ -1,7 +1,7 @@
 ---
 name: ae-pptx
-description: 当用户要创建、编辑、读取、转换或校验 PowerPoint（.pptx）演示文稿，做配色设计、版式基准、图表配图、内容可视化，或用 HTML 生成 SVG 配图、按需调用文生图模型生成插图时使用。触发词：PPT、pptx、演示文稿、幻灯片、slide、deck、母版、图表、配图、版式校验、PowerPoint、presentation。Use when creating, editing, reading, converting or validating PowerPoint .pptx presentations.
-compatibility: 需要全局可执行的 officecli 命令（缺失时按步骤 0 全局安装）；随附脚本需 Node.js 20+；HTML 浏览器渲染模式额外需要本机 Chrome/Edge/Chromium（可选）；跨平台（Windows/macOS/Linux）
+description: 当用户要创建、编辑、读取、转换或校验 PowerPoint（.pptx）演示文稿，做配色设计、版式基准、图表配图、内容可视化，或用 HTML 生成 SVG 配图、调用文生图/图生图/图片编辑模型生成插图、通过自定义脚本接入自有图片模型时使用。触发词：PPT、pptx、演示文稿、幻灯片、slide、deck、母版、图表、配图、图生图、图片编辑、文生图、版式校验、PowerPoint、presentation。Use when creating, editing, reading, converting or validating PowerPoint .pptx presentations, including generating or editing illustrations with image models or custom scripts.
+compatibility: 需要全局可执行的 officecli 命令（缺失时按步骤 0 全局安装）；随附脚本需 Node.js 20+；HTML 浏览器渲染模式额外需要本机 Chrome/Edge/Chromium（可选）；自定义图片脚本按扩展名需要 Node.js 或 Python（可选）；跨平台（Windows/macOS/Linux）
 metadata:
   author: ae-skills
   version: 1.2.0
@@ -87,7 +87,7 @@ officecli help pptx set shape          # 只看 set 可用的属性
 - 创建、编辑、分析 PowerPoint 演示文稿
 - 需要动画、过渡、Morph 效果
 - 需要图表、表格、SmartArt、3D 模型
-- 需要给幻灯片配图（HTML 生成 SVG 图表 / 调用文生图模型生成插画）
+- 需要给幻灯片配图（HTML 生成 SVG 图表 / 文生图 / 图生图 / 图片编辑 / 自定义脚本接入自有图片模型）
 - 需要将 PPTX 转为 HTML 预览或验证
 - 需要幻灯片母版/布局操作
 - 需要验证文档格式或检测问题
@@ -220,17 +220,39 @@ officecli help pptx set shape          # 只看 set 可用的属性
 
 ## 配图生成
 
-配图有两条产线，可单独用也可混用于同一份 PPT：
+配图有 4 个标准模式，可混用于同一份 PPT：
 
-| 产线 | 入口 | 产物 | 适用 |
-|------|------|------|------|
-| **HTML → SVG 图表** | `scripts/html-to-svg.mjs` | 矢量 SVG | 数据、趋势、占比、对比、流程、架构 |
-| **文生图模型** | `scripts/generate-image.mjs` | 位图 PNG/JPG | 封面、章节页、氛围插画、概念隐喻、照片级场景 |
+| 模式 | 入口 | 适用 |
+|------|------|------|
+| `html-to-image` | `scripts/html-to-svg.mjs` | 数据、趋势、占比、对比、流程、架构 |
+| `text-to-image` | `scripts/generate-image.mjs` | 封面、章节页、氛围插画、概念隐喻、照片级场景 |
+| `image-to-image` | `generate-image.mjs --input` | 参考图整体重绘、风格迁移 |
+| `image-edit` | `generate-image.mjs --input --mask` | 局部修改已有图片 |
 
-完整说明见 [配图生成指南](references/illustrations.md)、[SVG 图表规范](references/svg-charts.md)、[图片模型配置](references/image-model.md)。
+`html-to-image` 始终可用；其它模式取决于图片模型能力。完整说明见 [配图生成指南](references/illustrations.md)、[SVG 图表规范](references/svg-charts.md)、[图片模型配置](references/image-model.md)、[自定义图片脚本接入指南](references/custom-image-script.md)。
 
-> 文生图产线的配置**只写模型接入信息与密钥**（`apiKey` 直接写密钥，或 `apiKeyEnv` 写环境变量名）；
-> 尺寸、质量、风格等生成参数**在调用时由本技能按版面需求提交**（可写在提示词里），不写进配置文件。
+### 第一步：探测能力，列出可用模式
+
+每份 PPT 开始配图前先执行：
+
+```bash
+node <技能目录>/scripts/generate-image.mjs --check
+```
+
+- 报告扩散模型是否可用、支持哪些模式（文生图 / 图生图 / 图片编辑）；
+- 自定义脚本不可用时**自动降级**到 HTTP 图片模型；全部不可用时只剩 `html-to-image`，流程不阻塞。
+
+### 第二步：按规则选模式
+
+| 场景 | 选择 |
+|------|------|
+| 已有图片需要**局部修改** | `image-edit`（`--input` + `--mask`） |
+| 已有图片需要**整体重绘 / 换风格** | `image-to-image`（`--input`） |
+| HTML/SVG 能做得很好：数值、趋势、占比、排名、流程、层级、架构、表格 | `html-to-image` |
+| HTML 做不好：写实、光影、纹理、氛围、概念插画、照片级场景 | `text-to-image` |
+
+优先级：**能用 HTML 做好的默认 HTML；否则文生图；已有图片要修改则图生图/图片编辑。**
+数字必须来自 SVG 图表，禁止交给生图模型。运行时自动降级：`image-edit → image-to-image → text-to-image → html-to-image`，单页失败不阻塞整份 PPT。
 
 ### 硬约束：禁止纯文字页
 
@@ -239,15 +261,6 @@ officecli help pptx set shape          # 只看 set 可用的属性
 - 连续两页没有视觉元素 → 判为"文字墙"，必须整改。
 - **文字量要适当**：宁可少写、用图表和卡片承载信息，也不要把大纲原样堆成段落。
 
-### 产线选择（按场景判定）
-
-| 内容性质 | 选择 |
-|---------|------|
-| 含具体数值、趋势、占比、排名 | **SVG 图表**（数字必须精确，禁止用生图模型画带数字的图） |
-| 结构关系、流程、层级 | **SVG 图示**（内联 `<svg>` 手绘） |
-| 封面、章节页、氛围插画、照片级场景 | **文生图模型** |
-| 未配置图片模型 | **只走 SVG 图表**，不调用生图接口、不阻塞流程 |
-
 ### 操作
 
 > **执行位置**：以下 `node <技能目录>/scripts/...` 命令在**项目根目录**下执行，
@@ -255,18 +268,18 @@ officecli help pptx set shape          # 只看 set 可用的属性
 > 的相对路径才会落在项目的 `ae/pptx/` 下。也可显式加 `--cwd <项目根>`。
 
 ```bash
-# 1) 先查图片模型是否可用（不调用模型）
-node <技能目录>/scripts/generate-image.mjs --check
-
-# 2) HTML → SVG 图表（始终可用）
+# 1) HTML → SVG 图表（始终可用）
 node <技能目录>/scripts/html-to-svg.mjs --html ae/pptx/tmp/chart.html --out ae/pptx/assets/chart.svg
 
-# 3) 文生图（仅当上一步报告"已配置"）；生成参数的默认值写在提示词里
+# 2) 文生图（模式清单里有 text-to-image 时）；生成参数的默认值写在提示词里
 node <技能目录>/scripts/generate-image.mjs --prompt "极简科技风封面插画，无文字 @aspect=16:9" --out ae/pptx/assets/cover.png
 
-# 4) 插入幻灯片（只给 width，按原始比例自动算高度）
+# 3) 插入幻灯片（只给 width，按原始比例自动算高度）
 officecli add deck.pptx '/slide[3]' --type picture --prop src=ae/pptx/assets/chart.svg --prop x=1in --prop y=1.4in --prop width=8in
 ```
+
+> 图生图 / 图片编辑的完整命令见 [配图生成指南](references/illustrations.md)。
+> 生成失败会自动降级；全部方式失败后落 HTML/SVG 保底图（`--json` 里 `fallback: "html-to-image"`），重要页面仍应回头用 `html-to-image` 重做。
 
 ### 硬约束：生成参数由技能自主提交
 
@@ -274,17 +287,7 @@ officecli add deck.pptx '/slide[3]' --type picture --prop src=ae/pptx/assets/cha
   `imageModel` 里出现其它键会被判为**非法配置**并报错（与 `ae.schema.json` 同一口径），
   生成参数一律在调用时传。
   **图片尺寸不写进 `ae.jsonc`**，尺寸随版面位置变化，由技能每次调用时自主决定。
-- **默认值直接写在提示词里**（`@key=value` 或 `[params]` 块），命令行参数可临时覆盖：
-
-  | 参数 | 提示词内嵌 | 命令行 |
-  |------|-----------|--------|
-  | 宽高比 | `@aspect=16:9` | `--aspect 16:9` |
-  | 尺寸 | `@size=1536x1024` | `--size 1536x1024` |
-  | 质量 | `@quality=high` | `--quality high` |
-  | 风格 | `@style=极简编辑风` | `--style "极简编辑风"` |
-  | 反向提示词 | `@negative=模糊,变形` | `--negative "模糊,变形"` |
-
-  参数指令会**从提示词里剥离**后再发给模型，不会污染画面描述。
+- **默认值直接写在提示词里**（`@key=value` 或 `[params]` 块，如 `@aspect=16:9 @quality=high`），命令行参数可临时覆盖；参数指令会**从提示词里剥离**后再发给模型。完整参数表见 [图片模型配置](references/image-model.md)。
 - 先定**摆放位置**再定**尺寸**：整页主视觉/通栏图 `@aspect=16:9`、右侧配图 `@aspect=3:2`、
   居中方图 `@aspect=1:1`、竖版 `@aspect=9:16`。宽高比由脚本按 provider 支持集换算成实际尺寸。
 - **看脚本输出的实际像素**（`width` / `height`）：模型可能静默回落尺寸，
@@ -299,8 +302,8 @@ officecli add deck.pptx '/slide[3]' --type picture --prop src=ae/pptx/assets/cha
 ```
 1. 输入分析 → 判断创建/编辑/分析
 2. 分章节 + 设计配色方案 → 确定章节数、每章主题色与版式骨架，设计配色+字号层级，全程遵循
-3. 内容图形化规划 → 逐页判定"这页该画什么图"，产出配图清单（每页至少一个视觉元素）
-4. 生成配图 → HTML→SVG 图表（必做）+ 文生图（配置了才做，且必须目视检查）
+3. 能力探测 + 内容图形化规划 → 先跑 `generate-image.mjs --check` 列出可用模式，再逐页判定"这页该画什么图"，产出配图清单（每页至少一个视觉元素）
+4. 生成配图 → 按规则选模式：HTML→SVG（能用 HTML 做好时必做）/ 文生图 / 图生图 / 图片编辑；生图结果必须目视检查
 5. 逐页设计 → 先定图形再写文字，计算精确坐标，每个文本 shape 必须显式设置 w 和 h
 6. batch 批量生成 → create + add slide + add shapes + add pictures
 7. HTML 计算验证 → view html + scripts/validate-deck.mjs
@@ -313,8 +316,8 @@ officecli add deck.pptx '/slide[3]' --type picture --prop src=ae/pptx/assets/cha
 1. `officecli create deck.pptx` 创建空白文档（已存在则加 `--force` 覆盖）
 2. **分章节**：确定 2-4 章，每章一个主题色/版式骨架，章间放深色章节标识页
 3. 设计配色方案（见上方"配色方案设计"）
-4. **逐页先选图再写字**：哪些页用 SVG 图表、哪些页用生图模型、哪些页用卡片/流程图承载
-5. 生成配图文件到 `ae/pptx/assets/`（生图后必须目视检查底色与主题相关性）
+4. **先探测再选图**：`generate-image.mjs --check` 列出可用模式，逐页决定用 HTML 图表、文生图、图生图还是图片编辑
+5. 生成配图文件到 `ae/pptx/assets/`（生图后必须目视检查底色与主题相关性；失败时自动落 HTML 保底）
 6. 根据配色方案和布局规范，逐页设计元素清单，**每个文本 shape 必须显式设置 `w` 和 `h`**
 7. 用 `batch` 批量添加幻灯片与元素
 8. 生成后执行 HTML 计算验证与截图验证
@@ -434,23 +437,17 @@ HTML 计算验证发现问题时：
 2. `set` 修改属性（特别是补 `w`/`h`）或 `add`/`remove` 调整元素
 3. 文字过密或纯文字页 → 拆页、把段落改成卡片/图表/配图，不要只调字号
 4. 文字占比过高 → 把成段的说明改成流程图/树状图/图表
-5. 重新 HTML 验证
-6. 每页最多 3 轮修复，超过则标注"需人工复查"
+5. 重新 HTML 验证；每页最多 3 轮修复，超过则标注"需人工复查"
 
 ## 驻留模式与落盘
 
-`officecli open <file>` 启动驻留进程后，多步编辑只走一次打开/保存，比逐条命令快。
+`officecli open <file>` 启动驻留进程后，多步编辑只走一次打开/保存，比逐条命令快；不用驻留模式时每条命令自带打开/保存循环。
 
 > **用别的程序读文件前必须先落盘。** 驻留进程会延迟写盘，交给其它程序读取前执行 `officecli save <file>`（落盘并保留驻留）或 `officecli close <file>`（落盘并释放）。需要「每次变更立即落盘」时设置环境变量 `OFFICECLI_RESIDENT_FLUSH=each`。
 
-不用驻留模式时，每条命令自带打开/保存循环，无需额外落盘动作。
-
 ## ⚠️ 重要：判断是否需要加载 PPT 专用技能
 
-官方 CLI 自带**专用场景技能**，仅当任务匹配时按需安装：`pitch-deck`（仅融资路演）、
-`morph-ppt`（电影级 Morph 动画）、`morph-ppt-3d`（3D Morph，需先装 `morph-ppt`）。
-用 `officecli skills list` 查看、`officecli skills install <名称>` 安装。
-不匹配任何专用场景时无需安装，直接使用本技能即可。
+官方 CLI 自带**专用场景技能**，仅在任务匹配时按需安装：`pitch-deck`（融资路演）、`morph-ppt`（Morph 动画）、`morph-ppt-3d`（3D Morph，需先装 `morph-ppt`）。用 `officecli skills list` 查看、`officecli skills install <名称>` 安装；不匹配时无需安装。
 
 ## PPT 专属元素与属性
 

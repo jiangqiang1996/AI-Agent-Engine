@@ -188,8 +188,7 @@ metadata:
 | 归属推导 | 同样从脚本自身路径推导技能目录名与 slug，不写死技能名 |
 | 自测 | 不接入 `npm test`（只跑 `*.test.mjs`）；在技能文档里写明自测命令与退出码语义 |
 
-> 现存先例：`ae-qwen3-tts`（语音合成，依赖 qwen-tts / torch）；
-> 以及单元测试 / 集成测试技能内随包的后端真实测试引擎（`scripts/*.py`，仅标准库，见 `tools/shared/realtest/`）。
+> 现存先例：单元测试 / 集成测试技能内随包的后端真实测试引擎（`scripts/*.py`，仅标准库，见 `tools/shared/realtest/`）。
 
 ---
 

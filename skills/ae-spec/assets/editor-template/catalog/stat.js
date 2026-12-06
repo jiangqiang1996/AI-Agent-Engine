@@ -64,13 +64,15 @@ export default {
     }
     const ink = dark ? '#eaf4ff' : '#1f2430'
     const muted = dark ? '#94a3b8' : '#6b7280'
+    const gap = 12
+    const basis = 'calc((100% - ' + (columns - 1) * gap + 'px) / ' + columns + ')'
 
     const cards = items.map((item, index) => {
       const tone = TONE[item && item.tone] ? item.tone : 'blue'
       const color = TONE[tone].fg
       const up = item && item.trend !== 'down'
       const deltaColor = up ? '#0aa46b' : '#d97706'
-      return '<div style="min-width:0;display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:10px;background:' + (dark ? 'rgba(12,32,54,.72)' : '#ffffff') + ';border:1px solid ' + (dark ? 'rgba(120,160,220,.2)' : '#e3e6ec') + '">' +
+      return '<div style="flex:0 0 ' + basis + ';min-width:0;display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:10px;background:' + (dark ? 'rgba(12,32,54,.72)' : '#ffffff') + ';border:1px solid ' + (dark ? 'rgba(120,160,220,.2)' : '#e3e6ec') + '">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
         '<span style="font-size:12px;color:' + muted + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + field('items.' + index + '.label', item && item.label) + '</span>' +
         (item && item.spark ? sparkline(item.spark, color) : '') +
@@ -83,6 +85,6 @@ export default {
         '</div>'
     }).join('')
 
-    return box('<div style="width:100%;height:100%;display:grid;grid-template-columns:repeat(' + columns + ',minmax(0,1fr));gap:12px;overflow:hidden">' + cards + '</div>', {})
+    return box('<div style="width:100%;height:100%;display:flex;flex-wrap:wrap;align-content:stretch;justify-content:center;gap:' + gap + 'px;overflow:hidden">' + cards + '</div>', {})
   },
 }

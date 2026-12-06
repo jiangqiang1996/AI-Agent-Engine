@@ -81,14 +81,6 @@
       "computedHash": "5f85c4b944046b52f730c3c3bf56c1ef543fa1f5b054fa91506527a4aadd28c8",
       "commit": "528c1ab98c2d8aab2d350abbe4b9d1c3ae56fb59"
     },
-    "ae-qwen3-tts": {
-      "source": "https://gitee.com/jiangqiang1996/ai-agent-engine.git",
-      "sourceUrl": "https://gitee.com/jiangqiang1996/ai-agent-engine.git",
-      "sourceType": "git",
-      "skillPath": "skills/ae-qwen3-tts/SKILL.md",
-      "computedHash": "c9392295915ffb6500440e769eaac4ec2915abf3854c24a9304588fd38953c1f",
-      "commit": "528c1ab98c2d8aab2d350abbe4b9d1c3ae56fb59"
-    },
     "ae-release": {
       "source": "https://gitee.com/jiangqiang1996/ai-agent-engine.git",
       "sourceUrl": "https://gitee.com/jiangqiang1996/ai-agent-engine.git",
@@ -120,6 +112,13 @@
       "skillPath": "skills/ae-unit-test/SKILL.md",
       "computedHash": "518f58f5793a1aa6aa93d76d6f57092a50a8edbdea8b11c925d89b5768c4d2ec",
       "commit": "528c1ab98c2d8aab2d350abbe4b9d1c3ae56fb59"
+    },
+    "ae-work": {
+      "source": "https://gitee.com/jiangqiang1996/ai-agent-engine.git",
+      "sourceUrl": "https://gitee.com/jiangqiang1996/ai-agent-engine.git",
+      "sourceType": "git",
+      "skillPath": "skills/ae-work/SKILL.md",
+      "computedHash": "98cb906d6d62d17b506e7b47fa87c9619cd178382ec28f6ba988c20b3ebef080"
     }
   }
 }

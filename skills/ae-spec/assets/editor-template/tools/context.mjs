@@ -1,8 +1,8 @@
 /**
  * 编辑器工作区定位（零依赖）
  *
- * 编辑器是项目级工具，固定位于 <项目根>/ae/<slug>/.editor；
- * 当前指向哪个需求工作区由同目录的 .editor.json 决定（只存 date / name）。
+ * 编辑器是需求工作区的一部分，位于 <工作区>/.editor；
+ * 工作区就是编辑器的父目录，不需要额外配置文件。
  */
 
 import { editorContext } from '../lib/paths.mjs'

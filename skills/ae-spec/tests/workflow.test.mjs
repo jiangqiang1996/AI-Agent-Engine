@@ -26,12 +26,13 @@ function runCli(args, cwd) {
   return spawnSync(process.execPath, [SPEC_CLI, ...args], { cwd, encoding: 'utf8' })
 }
 
-test('editor：安装项目级编辑器并指向工作区，配置不含本机绝对路径', () => {
+test('editor：在需求工作区内安装编辑器，不需要额外配置文件', () => {
   const root = tempRoot()
   try {
     const info = installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a' })
     assert.equal(info.workspace.dir, join(root, 'ae', 'spec', '20260101', 'req-a'))
-    assert.equal(info.editorDir, join(root, 'ae', 'spec', '.editor'))
+    assert.equal(info.editorDir, join(info.workspace.dir, '.editor'))
+    assert.equal(info.seed.type, 'template')
     assert.ok(existsSync(info.editorDir))
     assert.ok(existsSync(info.workspace.specPath))
     assert.ok(existsSync(join(info.workspace.dir, 'docs')))
@@ -42,44 +43,59 @@ test('editor：安装项目级编辑器并指向工作区，配置不含本机�
     for (const rel of ['lib/check.mjs', 'catalog/rule.js', 'src/App.vue', 'tools/build.mjs', 'vite.config.js']) {
       assert.ok(existsSync(join(info.editorDir, rel)), `编辑器缺 ${rel}`)
     }
-    // 配置只存 date / name，不含 skillDir / slug / 绝对路径
-    const config = readFileSync(info.configPath, 'utf8')
-    assert.deepEqual(JSON.parse(config), { date: '20260101', name: 'req-a' })
-    assert.equal(/[A-Za-z]:[\\/]/.test(config), false, '配置不得写入本机绝对路径')
+    // 工作区由编辑器所在位置推导，不再有指向工作区的配置文件
+    assert.equal(existsSync(join(info.editorDir, '.editor.json')), false)
 
-    // 重复执行 = 复用编辑器、只切换工作区；--force 才重建
+    // 重复执行 = 复用；--force 才重新播种
     const reused = installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a' })
     assert.equal(reused.editorDir, info.editorDir)
+    assert.equal(reused.seed, null)
     const forced = installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a', force: true })
     assert.equal(forced.editorDir, info.editorDir)
+    assert.equal(forced.seed.type, 'template')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('编辑器是项目级工具：一个项目一份，切换工作区只改 .editor.json', () => {
+test('编辑器随需求演进：新需求继承上一需求副本并独立二次开发', () => {
   const root = tempRoot()
   try {
     const a = installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a' })
-    const b = installEditor({ cwd: root, slug: 'spec', date: '20260102', name: 'req-b', force: true })
-    assert.equal(a.editorDir, b.editorDir, '同一项目只有一个编辑器')
-    assert.notEqual(a.workspace.dir, b.workspace.dir)
-    const ctx = editorContext(a.editorDir)
-    assert.equal(ctx.workspace.dir, b.workspace.dir, '编辑器应指向最近一次选择的工作区')
-    assert.equal(ctx.slug, 'spec')
-    assert.equal(ctx.projectRoot, root)
+    writeFileSync(join(a.editorDir, 'src', 'custom.js'), 'export const v = 1\n')
+    mkdirSync(join(a.editorDir, 'node_modules', 'vue'), { recursive: true })
+
+    const b = installEditor({ cwd: root, slug: 'spec', date: '20260102', name: 'req-b' })
+    assert.notEqual(a.editorDir, b.editorDir, '每个需求一份编辑器')
+    assert.deepEqual(b.seed, { type: 'workspace', dir: a.editorDir })
+    assert.equal(readFileSync(join(b.editorDir, 'src', 'custom.js'), 'utf8'), 'export const v = 1\n')
+    assert.equal(existsSync(join(b.editorDir, 'node_modules')), false, '依赖不随副本复制')
+
+    // 副本独立：改 b 不影响 a
+    writeFileSync(join(b.editorDir, 'src', 'custom.js'), 'export const v = 2\n')
+    assert.equal(readFileSync(join(a.editorDir, 'src', 'custom.js'), 'utf8'), 'export const v = 1\n')
+
+    // --from 显式指定继承来源
+    const c = installEditor({ cwd: root, slug: 'spec', date: '20260103', name: 'req-c', from: '20260101/req-a' })
+    assert.deepEqual(c.seed, { type: 'workspace', dir: a.editorDir })
+    assert.equal(readFileSync(join(c.editorDir, 'src', 'custom.js'), 'utf8'), 'export const v = 1\n')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('编辑器上下文：缺少 .editor.json / 位置不对时给出可操作错误', () => {
+test('编辑器上下文：由 <工作区>/.editor 位置推导，位置不对时给出可操作错误', () => {
   const root = tempRoot()
   try {
-    assert.throws(() => editorContext(join(root, 'ae', 'spec', '.editor')), /缺少|editor\.json/)
-    mkdirSync(join(root, 'ae', 'spec', '.editor'), { recursive: true })
-    assert.throws(() => editorContext(join(root, 'ae', 'spec', '.editor')), /editor\.json/)
+    assert.throws(() => editorContext(join(root, 'ae', 'spec', '.editor')), /层级/)
     assert.throws(() => editorContext(join(root, 'not-an-editor')), /编辑器目录/)
+    const info = installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a' })
+    const ctx = editorContext(info.editorDir)
+    assert.equal(ctx.workspace.dir, info.workspace.dir)
+    assert.equal(ctx.slug, 'spec')
+    assert.equal(ctx.projectRoot, root)
+    assert.equal(ctx.date, '20260101')
+    assert.equal(ctx.name, 'req-a')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

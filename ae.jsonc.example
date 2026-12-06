@@ -16,22 +16,19 @@
   },
 
   "ae-pptx": {
+    // 图片模型：默认走 gpt-image 官方接口；
+    // baseUrl / model 可换成任意 gpt-image 兼容中转站。
     "imageModel": {
       "provider": "openai",
       "baseUrl": "https://api.openai.com/v1",
-      "model": "gpt-image-1",
+      "model": "gpt-image-2.6-sunburst",
       "apiKeyEnv": "OPENAI_API_KEY",
       "timeoutSec": 180
+      // 可选：显式声明支持的模式（覆盖按 provider/model 的自动推断）
+      // "modes": ["text-to-image", "image-to-image", "image-edit"],
+      // 可选：自定义脚本适配自己的图片模型（stdin JSON / stdout JSON）
+      // "script": "./my-image-model.mjs",
+      // "scriptArgs": []
     }
-  },
-
-  "ae-qwen3-tts": {
-    "modelRoot": "",
-    "outputDir": "",
-    "modelVersion": "1.7b-fp32",
-    "device": "auto",
-    "dtype": "auto",
-    "attnImpl": "auto",
-    "quantization": "none"
   }
 }

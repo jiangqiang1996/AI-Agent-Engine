@@ -3,7 +3,7 @@
   "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "需求规格实时编辑器（项目级 Vue 3 + Vite 设计画布）",
+  "description": "需求规格实时编辑器（需求级 Vue 3 + Vite 设计画布）",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --open",
     "build": "node tools/build.mjs",

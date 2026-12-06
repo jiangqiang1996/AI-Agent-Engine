@@ -281,7 +281,7 @@ test('路径与工作区：slug 从技能目录推导，工作区隔日期 / 需
   assert.equal(dirs.date, '20261128')
   assert.equal(dirs.name, '系统管理-v1')
   assert.equal(dirs.dir, join(root, 'ae', 'spec', '20261128', '系统管理-v1'))
-  assert.equal(dirs.editorDir, undefined)
+  assert.equal(dirs.editorDir, join(dirs.dir, '.editor'))
   assert.throws(() => workspaceDirs(root, { slug: 'SPEC', date: '20260101', name: 'x' }), /slug/)
 })
 

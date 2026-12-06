@@ -1,43 +1,63 @@
 # PPT 配图生成指南
 
-配图有两条独立产线，可单独使用，也可混用于同一份 PPT：
+配图有 4 个标准模式，可单独使用，也可混用于同一份 PPT：
 
-| 产线 | 入口 | 产物 | 何时用 |
+| 模式 | 入口 | 产物 | 何时用 |
 |------|------|------|--------|
-| **HTML → SVG 图表** | `scripts/html-to-svg.mjs` | 矢量 SVG（可嵌入 PPT） | 数据、指标、趋势、占比、对比、流程、架构 |
-| **文生图模型** | `scripts/generate-image.mjs` | 位图 PNG/JPG | 封面、章节页、氛围插画、概念隐喻、照片级场景 |
+| `html-to-image` | `scripts/html-to-svg.mjs` | 矢量 SVG（可嵌入 PPT） | 数据、指标、趋势、占比、对比、流程、架构 |
+| `text-to-image` | `scripts/generate-image.mjs` | 位图 PNG/JPG | 封面、章节页、氛围插画、概念隐喻、照片级场景 |
+| `image-to-image` | `scripts/generate-image.mjs --input` | 位图 PNG/JPG | 基于已有图片整体重绘、换风格、保留构图 |
+| `image-edit` | `scripts/generate-image.mjs --input --mask` | 位图 PNG/JPG | 局部修改已有图片（只改 mask 区域） |
 
-> **未配置图片模型时，只走 HTML → SVG 一条线**，不影响 PPT 生成。
-> 配置了图片模型时，**按场景自由选择**，同一份 PPT 允许两种产线混用。
+> **html-to-image 始终可用**，是所有模式失败后的保底。
+> 图片模型可用时按场景自由选择；不可用时只走 HTML → SVG，不影响 PPT 生成。
+
+### 模式选择规则（优先级从高到低）
+
+1. **已有图片需要修改** → `image-edit`（局部）或 `image-to-image`（整体）
+2. **HTML 能做得很好** → `html-to-image`
+3. **HTML 做不好** → `text-to-image`
+
+「HTML 能做得很好」包括：具体数值、趋势、占比、排名、流程、层级、架构、表格。
+「HTML 做不好」包括：写实照片、光影、纹理、氛围、概念插画、人物与场景。
+
+开工前先跑一次能力探测，拿到本次可用的模式清单：
+
+```bash
+node <技能目录>/scripts/generate-image.mjs --check
+```
 
 ---
 
 ## 一、场景判定表
 
-先按内容性质定产线，再定图表类型。**判定顺序从上到下，命中即止。**
+先按内容性质定模式，再定图表类型。**判定顺序从上到下，命中即止。**
 
-| 内容性质 | 产线 | 典型图表 / 提示词方向 |
+| 内容性质 | 模式 | 典型图表 / 提示词方向 |
 |---------|------|---------------------|
-| 含具体数值、趋势、同比环比、占比、排名 | **SVG 图表** | bar / hbar / line / area / pie / donut |
-| 结构关系、流程、层级、依赖 | **SVG 图示** | 内联 `<svg>` 手绘流程图/架构图 |
-| 代码、配置、命令、终端输出 | **SVG 图示** | 深色代码块 + 内联 SVG 高亮 |
-| 封面、章节分隔页、结束页 | **图片模型** | 抽象构图、氛围图、几何色块 |
-| 抽象概念、隐喻、情绪化表达 | **图片模型** | 概念插画 |
-| 照片级场景（人物、产品实拍、风景） | **图片模型** | 摄影风格提示词 |
-| 品牌标识、图标、简单几何装饰 | **SVG 图示** | 手绘矢量 |
+| 需要修改已有图片的局部 | **image-edit** | 原图 + mask + “把背景改成……” |
+| 需要基于已有图片整体重绘 / 换风格 | **image-to-image** | 参考图 + “改成水彩风格，保留构图” |
+| 含具体数值、趋势、同比环比、占比、排名 | **html-to-image** | bar / hbar / line / area / pie / donut |
+| 结构关系、流程、层级、依赖 | **html-to-image** | 内联 `<svg>` 手绘流程图/架构图 |
+| 代码、配置、命令、终端输出 | **html-to-image** | 深色代码块 + 内联 SVG 高亮 |
+| 封面、章节分隔页、结束页 | **text-to-image** | 抽象构图、氛围图、几何色块 |
+| 抽象概念、隐喻、情绪化表达 | **text-to-image** | 概念插画 |
+| 照片级场景（人物、产品实拍、风景） | **text-to-image** | 摄影风格提示词 |
+| 品牌标识、图标、简单几何装饰 | **html-to-image** | 手绘矢量 |
 
 ### 硬规则
 
 1. **数字必须来自图表，不能来自生图模型。** 模型会"编造"看起来合理的数字与文字。
-   任何带具体数值的图（哪怕只是装饰性配图里写了数字）一律走 SVG 图表。
+   任何带具体数值的图（哪怕只是装饰性配图里写了数字）一律走 html-to-image。
 2. **文字必须来自 PPT 文本框，不能烧进图片。** 图片里的文字不可选中、不可搜索、
    缩放会糊。标题、要点、图注一律用 shape 叠加在图上。
 3. **一张图只讲一件事。** 复杂结构拆成多图，或拆成多页。
-4. **两种产线可混用**：例如封面用生图模型、数据页用 SVG 图表、章节页用生图模型。
+4. **四种模式可混用**：例如封面用文生图、数据页用 SVG 图表、旧图局部修改用图片编辑。
+5. **失败自动降级**：脚本 → HTTP 模型 → 模式降级（edit → img2img → t2i）→ HTML/SVG 保底。
 
 ---
 
-## 二、产线一：HTML → SVG 图表
+## 二、模式一：html-to-image（HTML → SVG 图表）
 
 ### 2.1 三种转换路径
 
@@ -103,26 +123,40 @@ node <技能目录>/scripts/html-to-svg.mjs --html ae/pptx/tmp/revenue.html --ou
 
 ---
 
-## 三、产线二：文生图模型
+## 三、模式二~四：图片模型（文生图 / 图生图 / 图片编辑）
 
-### 3.1 先查配置
+### 3.1 先探测能力
 
 ```bash
 node <技能目录>/scripts/generate-image.mjs --check
 ```
 
-- 退出码 0 且输出「图片模型已配置」→ 可以用生图产线。
-- 退出码非 0 → **不要调用**，PPT 配图只走 SVG 图表，流程不阻塞。
+- 输出里会列出本次可用的全部模式（`html-to-image` 始终在列）。
+- 退出码非 0 → **不要调用**生图接口，PPT 配图只走 html-to-image，流程不阻塞。
+- 自定义脚本不可用时会自动降级到 HTTP 模型；两者都不可用时只剩 html-to-image。
 
-> 配置里只有「模型接入信息」（provider / baseUrl / model / apiKeyEnv 等）。
+> 配置里只有「接入信息」（provider / baseUrl / model / apiKeyEnv / script 等）。
 > **图片尺寸不写在配置里**——尺寸随版面位置变，由技能每次调用时自主决定。
 
-### 3.2 生成（尺寸由技能按版面决定）
+### 3.2 三种调用方式
 
 ```bash
+# 文生图
 node <技能目录>/scripts/generate-image.mjs --prompt "一张极简科技风封面插画，深蓝底色配青色强调线条，无文字 @aspect=16:9" \
   --out ae/pptx/assets/cover.png
+
+# 图生图：参考图整体重绘 / 换风格
+node <技能目录>/scripts/generate-image.mjs --prompt "改成水彩风格，保留构图" \
+  --input ae/pptx/assets/ref.png --out ae/pptx/assets/restyled.png
+
+# 图片编辑：只改 mask 区域（mask 需带 alpha 通道）
+node <技能目录>/scripts/generate-image.mjs --prompt "把背景改成深蓝色" \
+  --input ae/pptx/assets/photo.png --mask ae/pptx/tmp/mask.png --out ae/pptx/assets/edited.png
 ```
+
+模式可省略：带 `--mask` 自动按 `image-edit`，只带 `--input` 按 `image-to-image`，都不带按 `text-to-image`。
+运行时失败会自动降级（`image-edit → image-to-image → text-to-image`），
+所有方式都失败后脚本会落一张 HTML/SVG 保底图（`--json` 输出 `fallback: "html-to-image"`）。
 
 **生成参数的默认值直接写在提示词里**（`@key=value` 或 `[params]` 块），
 需要临时改写时再加命令行参数（命令行优先级更高）：
@@ -231,3 +265,5 @@ officecli add deck.pptx '/slide[3]' --type picture \
 - 禁止为了凑配图而生成与内容无关的装饰图（AI Tell）。
 - **禁止把图片尺寸写进 `ae.jsonc`**——尺寸随版面位置变，必须在每次调用时用 `--size` / `--aspect` 决定。
 - 未配置图片模型时，禁止尝试调用生图接口或编造"已生成配图"。
+- `image-edit` 的 mask 必须与原图同格式、同尺寸并带 alpha 通道；否则改用 `image-to-image`。
+- HTML/SVG 保底图只用于兜底，重要页面不得拿它冒充正式配图。

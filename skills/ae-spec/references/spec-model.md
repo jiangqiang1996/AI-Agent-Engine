@@ -11,8 +11,7 @@
 | `dist/spec.html` | 构建产物：自包含只读快照（原型 + 正文 + 批注 + 图片） |
 | `dist/spec.json` | 构建产物：与 `spec.json` 同构的目录，不含正文 |
 
-编辑器是项目级工具 `<项目根>/ae/spec/.editor/`，**不属于某个需求工作区**；它通过 `.editor.json`（只有 `date` / `name`）
-指向当前要编辑的工作区。
+每个需求工作区自带一份可运行编辑器 `<工作区>/.editor/`，它只服务所在工作区（父目录），不需要额外配置文件。
 
 ```jsonc
 // spec.json —— 目录与结构（不内嵌正文）
@@ -225,8 +224,8 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 ```
 <项目根>/
   ae/spec/
-    .editor/                    项目级编辑器：lib/ + catalog/ + src/ + tools/
     <YYYYMMDD>/<需求名>/
+      .editor/                  需求级编辑器：lib/ + catalog/ + src/ + tools/
       spec.json                 目录与结构
       docs/                     文档正文：一章一份 Markdown（唯一真源）
       assets/                   图片素材（src 为工作区相对路径）
@@ -237,7 +236,7 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
         <标题>-<日期>.zip        交付包（按需）
 ```
 
-- 内置目录：编辑器模板 `assets/editor-template/catalog/*.js`，随 `.editor/` 一起分发。
+- 内置目录：编辑器模板 `assets/editor-template/catalog/*.js`，随 `<工作区>/.editor/` 一起分发。
 - 本期目录：`<工作区>/catalog/*.js`，加文件即扩充；同名 `id` 覆盖内置层。
 - 新增组件：`node scripts/spec.mjs component --id <id> --label <名称> --date … --name …`，
   或在编辑器组件库底部展开「＋ 新建自定义组件」内联表单。

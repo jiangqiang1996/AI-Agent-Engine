@@ -101,12 +101,14 @@ export function scale(d0, d1, r0, r1) {
   }
 }
 
+const NICE_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+
 export function niceMax(value) {
   const v = Number(value)
   if (!isFinite(v) || v <= 0) return 1
   const pow = Math.pow(10, Math.floor(Math.log10(v)))
   const n = v / pow
-  const m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10
+  const m = NICE_STEPS.find((step) => n <= step) || 10
   return m * pow
 }
 
@@ -126,7 +128,8 @@ export function arcSector(cx, cy, rOuter, rInner, a0, a1) {
 export function chartFrame(width, height, props) {
   const cfg = (props && props.config) || {}
   const title = props && props.title ? String(props.title) : ''
-  const top = title ? 26 : 12
+  const legendBand = cfg.showLegend === false ? 0 : 18
+  const top = (title ? 26 : 12) + legendBand
   const left = cfg.showAxis === false ? 12 : 36
   const bottom = cfg.showAxis === false ? 12 : 24
   const right = 12
@@ -134,7 +137,15 @@ export function chartFrame(width, height, props) {
 }
 
 export function yGrid(frame, max, steps) {
-  const count = steps || 4
+  const wanted = Math.max(1, Math.round(num(steps, 4)))
+  const counts = Array.from(new Set([wanted, 5, 4, 3, 2]))
+  const score = (count) => {
+    const step = max / count
+    const half = Math.round(step * 2) / 2
+    const kind = Math.abs(step - half) < 1e-9 ? (Number.isInteger(half) ? 0 : 1) : 2
+    return kind * 100 + Math.abs(count - wanted)
+  }
+  const count = counts.reduce((best, c) => (score(c) < score(best) ? c : best), counts[0])
   const cfg = frame.cfg
   let out = ''
   for (let g = 0; g <= count; g += 1) {

@@ -17,7 +17,7 @@
 
 - `source`：需求原文 / 追问结论 / 粗略描述（必填，可为多段文本或文件路径）。
 - `workspace`：`date`（YYYYMMDD，如 20251128）与 `name`（需求名，如 system-mgmt-v1）。
-  内容固定落在 `<cwd>/ae/spec/<date>/<name>/`；编辑器固定在 `<cwd>/ae/spec/.editor/`。
+  内容固定落在 `<cwd>/ae/spec/<date>/<name>/`（编辑器在其 `.editor/` 子目录，随需求继承与演进）。
   需求来源目录只读；不提供改落点参数；生成后不搬运产物。
 - `existingSpec`（可选）：已有 `spec.json` 目录与 `docs/*.md`；存在时在其基础上增量修改，不重建。
 - `device` / `resolution`（可选）：目标分辨率或设备（如 `mobile` 390×844、`screen` 1920×1080）；缺省桌面 1440×900。
@@ -45,7 +45,7 @@
 5. **按需绑定章节与页面**：章节对应的页面写进 `pageIds`；独立章节（背景、术语、非功能、接口说明）不写。
 6. **标注页面规则**：用 `comp-rule` 在对应元素旁写明该页**必要规则**（交互、校验与约束、状态与空态、权限与数据口径）。
 7. **按分辨率绘制**：用户指定设备/分辨率时按该宽高建页——移动端用单列纵向布局，桌面用栅格横向布局。
-8. **驱动编辑**：在 `<cwd>/ae/spec/.editor/` 执行 `npm install`（首次）与 `npm run dev`；
+8. **驱动编辑**：在 `<工作区>/.editor/` 执行 `npm install`（首次）与 `npm run dev`；
    原型、文档、批注都能在浏览器里直接改，改动实时落 `docs/*.md` 与 `spec.json`。
 9. **落批注与处理**：读取 `spec.json` 的 `annotations`，按 `references/annotation-rules.md` 的严重度顺序
    逐条给出「采纳 / 驳回 / 待确认」并回写 `status`；`blocker`/`major` 必须闭环。

@@ -4,7 +4,7 @@
  *
  * 一个入口覆盖全部动作，产物位置一律由 <cwd> 与 --date / --name 推导：
  *
- *   editor     安装 / 更新项目级编辑器（<cwd>/ae/spec/.editor），并指向一个需求工作区
+ *   editor     在工作区内安装 / 继承编辑器（<cwd>/ae/spec/<date>/<name>/.editor）
  *   check      只读检查：渲染自检 + 一致性 + 素材；不写任何文件
  *   build      检查通过后产出 <工作区>/dist/spec.html + spec.json
  *   bundle     构建并打包交付 zip
@@ -12,7 +12,7 @@
  *   catalog    打印内置 + 本期目录清单（按真实模块生成，不做手工维护）
  *
  * 用法：
- *   node scripts/spec.mjs editor    --date YYYYMMDD --name <需求名> [--force]
+ *   node scripts/spec.mjs editor    --date YYYYMMDD --name <需求名> [--from <date>/<需求名>] [--force]
  *   node scripts/spec.mjs check     --date YYYYMMDD --name <需求名>
  *   node scripts/spec.mjs build     --date YYYYMMDD --name <需求名>
  *   node scripts/spec.mjs bundle    --date YYYYMMDD --name <需求名>
@@ -47,7 +47,7 @@ try {
 const USAGE = [
   '用法：node scripts/spec.mjs <command> [options]',
   '',
-  '  editor    --date YYYYMMDD --name <需求名> [--force]   安装 / 更新编辑器并指向工作区',
+  '  editor    --date YYYYMMDD --name <需求名> [--from <date>/<需求名>] [--force]   安装 / 继承工作区编辑器',
   '  check     --date YYYYMMDD --name <需求名>             只读检查',
   '  build     --date YYYYMMDD --name <需求名>             产出 dist/spec.html + spec.json',
   '  bundle    --date YYYYMMDD --name <需求名>             构建并打包交付 zip',
@@ -57,7 +57,7 @@ const USAGE = [
 
 /** 选项表：每个命令接受的参数（未列出的参数一律报错） */
 const COMMAND_OPTIONS = {
-  editor: ['cwd', 'date', 'name', 'force'],
+  editor: ['cwd', 'date', 'name', 'from', 'force'],
   check: ['cwd', 'date', 'name'],
   build: ['cwd', 'date', 'name'],
   bundle: ['cwd', 'date', 'name'],
@@ -65,7 +65,7 @@ const COMMAND_OPTIONS = {
   catalog: ['cwd', 'date', 'name'],
 }
 
-const VALUE_OPTIONS = new Set(['cwd', 'date', 'name', 'id', 'label', 'group', 'kind', 'width', 'height'])
+const VALUE_OPTIONS = new Set(['cwd', 'date', 'name', 'from', 'id', 'label', 'group', 'kind', 'width', 'height'])
 const FLAG_OPTIONS = new Set(['force', 'help'])
 
 function parseArgs(argv) {
@@ -150,6 +150,12 @@ async function main() {
       process.stdout.write(`  项目根     ${info.cwd}\n`)
       process.stdout.write(`  工作区     ${info.workspace.dir}\n`)
       process.stdout.write(`  编辑器     ${info.editorDir}\n`)
+      if (info.seed) {
+        const source = info.seed.type === 'template' ? '技能模板' : info.seed.dir
+        process.stdout.write(`  播种来源   ${source}\n`)
+      } else {
+        process.stdout.write('  播种来源   复用已有编辑器（--force 可重新播种）\n')
+      }
       process.stdout.write('接下来：\n')
       process.stdout.write(`  cd "${info.editorDir}"\n`)
       process.stdout.write('  npm install\n')

@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "ae-skills",
   "version": "0.5.0",
-  "description": "通用 Agent Skills 合集：覆盖软件开发全流程——需求追问与规格成文、架构与系统设计、前后端开发与修复、数据库设计与迁移、代码审查、四层测试、部署与发布，以及 PPTX 文档、语音合成与服务器运维。零交叉引用，可单独安装。",
+  "description": "通用 Agent Skills 合集：覆盖软件开发全流程——需求追问与规格成文、架构与系统设计、前后端开发与修复、数据库设计与迁移、代码审查、四层测试、部署与发布，以及 PPTX 文档与服务器运维。零交叉引用，可单独安装。",
   "author": {
     "name": "ae-skills"
   },
@@ -14,8 +14,6 @@
     "development",
     "testing",
     "documents",
-    "audio",
-    "tts",
     "devops"
   ],
   "skills": [
@@ -24,6 +22,7 @@
     "./skills/ae-design",
     "./skills/ae-frontend",
     "./skills/ae-backend",
+    "./skills/ae-work",
     "./skills/ae-db-migration",
     "./skills/ae-review",
     "./skills/ae-unit-test",
@@ -32,7 +31,6 @@
     "./skills/ae-e2e-suite",
     "./skills/ae-release",
     "./skills/ae-pptx",
-    "./skills/ae-qwen3-tts",
     "./skills/ae-linux-remote-ops"
   ]
 }

@@ -1,31 +1,36 @@
 /**
- * 安装 / 更新项目级编辑器（零依赖）
+ * 安装 / 继承需求级编辑器（零依赖）
  *
- * 编辑器固定放在 <项目根>/ae/<slug>/.editor：一个项目一份、装一次；
- * 它自带 lib / catalog / src / tools，运行时不依赖技能目录，也从不写入任何本机绝对路径。
- * .editor.json 只记录当前指向哪个需求工作区（date / name）。
+ * 每个需求工作区自带一份可运行的编辑器 <工作区>/.editor：
+ * - 首次安装：默认从最近一个需求工作区的编辑器复制，保留上一期的二次开发成果；
+ *   没有可继承的需求时用技能模板播种。
+ * - 已存在：直接复用；只有 --force 才丢掉现有副本重新播种。
+ * - 复制时跳过 node_modules / dist / .vite，依赖在新目录重新 npm install。
  */
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { makeSkeleton } from './model.mjs'
 import { writeWorkspaceSpec } from './docs.mjs'
-import { editorDirFor, workspaceDirs } from './paths.mjs'
+import { workspaceDirs } from './paths.mjs'
 
 /** 编辑器模板目录：<技能>/assets/editor-template */
 export const TEMPLATE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
+/** 复制编辑器时跳过的目录：依赖、构建产物、缓存 */
+const SKIP_COPY = new Set(['node_modules', 'dist', '.vite'])
+
 /**
- * 初始化编辑器并指向目标工作区。
- * @param {{cwd?:string,slug:string,date:string,name:string,force?:boolean}} options
+ * 在需求工作区内安装编辑器。
+ * @param {{cwd?:string,slug:string,date:string,name:string,from?:string,force?:boolean}} options
+ * @returns {{cwd:string,workspace:object,editorDir:string,seed:null|{type:'workspace'|'template',dir:string}}}
  */
 export function installEditor(options = {}) {
   const cwd = resolve(options.cwd || process.cwd())
   const workspace = workspaceDirs(cwd, { slug: options.slug, date: options.date, name: options.name })
-  const editorDir = editorDirFor(cwd, options.slug)
-  const configPath = join(editorDir, '.editor.json')
+  const editorDir = workspace.editorDir
 
   if (!existsSync(TEMPLATE_DIR)) throw new Error(`编辑器模板缺失：${TEMPLATE_DIR}`)
   if (existsSync(editorDir) && options.force) {
@@ -37,17 +42,60 @@ export function installEditor(options = {}) {
     writeWorkspaceSpec(workspace, makeSkeleton())
   }
 
+  let seed = null
   if (!existsSync(editorDir)) {
-    cpSync(TEMPLATE_DIR, editorDir, {
+    seed = resolveSeed(workspace, options.from)
+    mkdirSync(editorDir, { recursive: true })
+    cpSync(seed.dir, editorDir, {
       recursive: true,
-      filter: (src) => !['node_modules', 'dist'].includes(basename(src)),
+      filter: (src) => !SKIP_COPY.has(basename(src)),
     })
   }
-  writeFileSync(
-    configPath,
-    `${JSON.stringify({ date: workspace.date, name: workspace.name }, null, 2)}\n`,
-    'utf8',
-  )
 
-  return { cwd, workspace, editorDir, configPath }
+  return { cwd, workspace, editorDir, seed }
+}
+
+/**
+ * 选择播种来源：显式 --from > 最近一个带编辑器的需求工作区 > 技能模板。
+ * @param {object} workspace 当前工作区
+ * @param {string} [from] `<YYYYMMDD>/<需求名>`
+ */
+function resolveSeed(workspace, from) {
+  if (from) {
+    const [date, ...rest] = String(from).split('/')
+    const name = rest.join('/')
+    if (!date || !name) throw new Error('--from 需要 <YYYYMMDD>/<需求名>')
+    const previous = workspaceDirs(workspace.root, { slug: workspace.slug, date, name })
+    if (previous.dir === workspace.dir) throw new Error('--from 不能指向当前工作区')
+    if (!existsSync(previous.editorDir)) throw new Error(`--from 指向的工作区没有编辑器：${previous.editorDir}`)
+    return { type: 'workspace', dir: previous.editorDir }
+  }
+  const previous = latestEditorWorkspace(workspace)
+  if (previous) return { type: 'workspace', dir: previous.editorDir }
+  return { type: 'template', dir: TEMPLATE_DIR }
+}
+
+/** 最近一个带编辑器的需求工作区：日期倒序，同日期按编辑器修改时间倒序。 */
+function latestEditorWorkspace(workspace) {
+  const slugRoot = resolve(workspace.dir, '..', '..')
+  if (!existsSync(slugRoot)) return null
+  const candidates = []
+  for (const dateEntry of readdirSync(slugRoot, { withFileTypes: true })) {
+    if (!dateEntry.isDirectory() || !/^\d{8}$/.test(dateEntry.name)) continue
+    const dateDir = join(slugRoot, dateEntry.name)
+    for (const nameEntry of readdirSync(dateDir, { withFileTypes: true })) {
+      if (!nameEntry.isDirectory()) continue
+      const dir = join(dateDir, nameEntry.name)
+      if (dir === workspace.dir) continue
+      const editorDir = join(dir, '.editor')
+      if (existsSync(editorDir)) candidates.push({ date: dateEntry.name, name: nameEntry.name, mtime: statSync(editorDir).mtimeMs })
+    }
+  }
+  candidates.sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date)
+    if (a.mtime !== b.mtime) return b.mtime - a.mtime
+    return b.name.localeCompare(a.name)
+  })
+  const latest = candidates[0]
+  return latest ? workspaceDirs(workspace.root, { slug: workspace.slug, date: latest.date, name: latest.name }) : null
 }

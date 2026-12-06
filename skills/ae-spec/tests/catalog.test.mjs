@@ -83,6 +83,30 @@ test('图表组件把图例放在标题下方（避免标题与图例重叠）',
   }
 })
 
+test('图表坐标轴：最大值贴紧数据，刻度保持整数', async () => {
+  const { niceMax, yGrid } = await import(pathToFileURL(join(CATALOG_DIR, '_helpers.js')).href)
+  assert.equal(niceMax(57), 60, '纵轴不应给到 100 而把柱子压在下半区')
+  const frame = { cfg: {}, x: 36, y: 26, iw: 600, ih: 200 }
+  const labels = [...yGrid(frame, niceMax(57), 4).matchAll(/>([\d.]+)<\/text>/g)].map((match) => match[1])
+  assert.deepEqual(labels, ['60', '45', '30', '15', '0'])
+})
+
+test('图表图例带占用顶部留白，不与网格线重叠', async () => {
+  const { chartFrame } = await import(pathToFileURL(join(CATALOG_DIR, '_helpers.js')).href)
+  const withLegend = chartFrame(400, 260, { title: '标题', config: { showLegend: true } })
+  const withoutLegend = chartFrame(400, 260, { title: '标题', config: { showLegend: false } })
+  assert.equal(withLegend.y - withoutLegend.y, 18, '有图例时应为图例预留一行')
+})
+
+test('统计卡片组：末行不足时居中排布，不贴左留空', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-stat') })
+  const entry = catalog.entries.get('comp-stat')
+  const items = Array.from({ length: 9 }, (_, i) => ({ label: `指标${i}`, value: String(i) }))
+  const html = entry.render({ items, columns: 5 }, { width: 1208, height: 220, theme: 'light' })
+  assert.ok(html.includes('display:flex;flex-wrap:wrap;align-content:stretch;justify-content:center'), '末行应居中')
+  assert.ok(html.includes('flex:0 0 calc((100% - 48px) / 5)'), '每张卡片应占固定的五分之一宽度')
+})
+
 test('每个目录条目都有完整的元数据与可用的 propSchema', async () => {
   const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog') })
   assert.deepEqual(catalog.errors, [])

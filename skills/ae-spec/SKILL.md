@@ -1,7 +1,7 @@
 ---
 name: ae-spec
 description: 把需求、追问结论或粗略描述变成可在浏览器实时编辑的需求规格：文档一章一份 Markdown（目录存 spec.json），Vue 3 设计画布拖拽组件、就地改字、多页面原型与跳转、规则标注与批注，导出可双击离线打开的自包含 HTML 与 PNG/SVG 设计图。适用于：需求规格、需求文档、需求画布、可编辑需求页、原型画布、多页面原型、页面跳转、交互原型、拖拽组件、就地编辑、移动端/大屏分辨率、图表、页面规则标注、页面批注、批注闭环、spec.json、Markdown 文档、Mermaid 图、导出 HTML、导出 PNG/SVG。触发词：requirement spec、spec document、spec canvas、multi-page prototype、page navigation、editable requirement page、drag and drop components、inline text editing、interactive HTML prototype、Markdown documents、Mermaid diagram、design image export、npm run dev。
-compatibility: 需要 Node.js 20+ 与 npm 10+：编辑态是由技能脚本生成的项目级 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 自包含，双击即可离线打开。
+compatibility: 需要 Node.js 20+ 与 npm 10+：每个需求工作区自带一份可运行的 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 自包含，双击即可离线打开。
 metadata:
   author: ae-skills
   version: 3.0.0
@@ -15,7 +15,7 @@ metadata:
 把「一段需求 / 追问结论 / 粗略描述」变成**可在浏览器里实时编辑的需求规格**：
 
 - 内容产物只有四类：**目录 `spec.json`**、**一章一份的 `docs/*.md`**、**工作区素材 `assets/`**、**本期组件 `catalog/`**。
-- 编辑能力是**项目级工具** `<项目根>/ae/spec/.editor/`：一个项目一份、装一次，随时切换要编辑的需求工作区。
+- 编辑能力是**需求级工具** `<工作区>/.editor/`：每个需求自带一份可运行的编辑器，新需求默认从上一个需求复制并继续二次开发，互不影响。
 - 交付物是**自包含只读页 `dist/spec.html`**（双击即开）与可再编辑的 `spec.json + docs/ + assets/ + catalog/` 压缩包。
 - 设计图是当前页面的 PNG / SVG。
 
@@ -53,8 +53,8 @@ metadata:
 ```
 <项目根>/
   ae/spec/
-    .editor/                        项目级编辑器（一份，装一次；自带 lib / catalog / src / tools）
     <YYYYMMDD>/<需求名>/
+      .editor/                      需求级编辑器（可运行；从上一需求继承，独立演进）
       spec.json                     目录：meta + 章节清单 + 原型 + 批注（不内嵌正文）
       docs/<章节>.md                文档正文真源，一章一份
       assets/                       图片素材（文档与原型都用工作区相对路径引用）
@@ -66,7 +66,7 @@ metadata:
 
 | 形态 | 入口 | 特征 |
 |---|---|---|
-| 编辑器 | `node scripts/spec.mjs editor --date … --name …` | 生成 / 复用 `<项目根>/ae/spec/.editor/`，`npm install` 一次，`npm run dev` 打开画布 |
+| 编辑器 | `node scripts/spec.mjs editor --date … --name … [--from <date>/<需求名>]` | 在工作区内生成 / 复用 `<工作区>/.editor/`；缺省继承最近一个需求，`--force` 重新播种 |
 | 只读页 | `npm run build`（在 `.editor/` 下） | `dist/spec.html` 单文件自包含，双击即可离线查看 |
 | 交付包 | 编辑器「导出交付包」或 `node scripts/spec.mjs bundle` | 只读页 + 可再编辑真源 |
 | 设计图 | 画布「导出 PNG / SVG」 | 当前页面真实 DOM 渲染为图片 |
@@ -77,7 +77,9 @@ metadata:
 
 1. 确定工作区：`date = 需求批次日期（如 20251128）`，`name = 本期需求名`（多版本用 `-v2` 后缀）。
 2. 运行 `node scripts/spec.mjs editor --date <date> --name <name>`：
-   创建 `<工作区>/`、`spec.json`、首章 `docs/<章节>.md`，并安装 / 复用 `<项目根>/ae/spec/.editor/`。
+   创建 `<工作区>/`、`spec.json`、首章 `docs/<章节>.md`，并在 `<工作区>/.editor/` 安装编辑器：
+   默认从最近一个需求工作区复制（保留上一期的二次开发成果），没有可继承的需求时用技能模板；
+   `--from <date>/<需求名>` 指定继承来源，`--force` 丢弃现有副本重新播种。
 3. 从需求来源抽取章节（功能域），**一章写成一个 `docs/<章节>.md`**，标题记进 `spec.json` 的章节条目。
    独立章节（背景、术语、非功能、接口说明）不要求关联原型页。
 4. 需要原型/大屏时，在 `prototype.pages` 建页面，用 `catalogId` 指向目录条目铺内容；用户指定分辨率时按该尺寸建页。
@@ -87,12 +89,12 @@ metadata:
 ### 阶段 2：进入编辑态
 
 ```bash
-cd ae/spec/.editor
-npm install      # 首次或 --force 重建后
+cd ae/spec/<date>/<需求名>/.editor
+npm install      # 首次或 --force 重新播种后
 npm run dev      # 打开 http://127.0.0.1:5173
 ```
 
-- `npm run dev` 打开 `<项目根>/ae/spec/.editor/.editor.json` 指向的工作区；换一个需求工作区只需重跑 `spec.mjs editor`（编辑器复用，不重装依赖）。
+- 编辑器只服务所在工作区（它的父目录）；新需求会复制上一需求的编辑器副本，改新副本不影响旧需求。
 - 顶部「原型 / 文档」切换：原型写回 `spec.json`，文档正文写回 `docs/*.md`。
 - 编辑停止约 600ms 自动保存；顶部「保存」立即写盘。
 - 操作细节（快捷键、组合、热区、批注、草图导出）见 `references/editor-guide.md`。
@@ -111,7 +113,7 @@ npm run dev      # 打开 http://127.0.0.1:5173
 ### 阶段 4：检查（只读，不产出交付物）
 
 ```bash
-cd ae/spec/.editor
+cd ae/spec/<date>/<需求名>/.editor
 npm run check
 ```
 
@@ -122,7 +124,7 @@ npm run check
 ### 阶段 5：构建与交付
 
 ```bash
-cd ae/spec/.editor
+cd ae/spec/<date>/<需求名>/.editor
 npm run build        # 产出 <工作区>/dist/spec.html + spec.json
 node <技能目录>/scripts/spec.mjs bundle --date <date> --name <name>   # 需要 zip 时
 ```
@@ -143,7 +145,7 @@ node <技能目录>/scripts/spec.mjs bundle --date <date> --name <name>   # 需�
 ## 命令一览
 
 ```bash
-node scripts/spec.mjs editor    --date YYYYMMDD --name <需求名> [--force]
+node scripts/spec.mjs editor    --date YYYYMMDD --name <需求名> [--from <date>/<需求名>] [--force]
 node scripts/spec.mjs check     --date YYYYMMDD --name <需求名>
 node scripts/spec.mjs build     --date YYYYMMDD --name <需求名>
 node scripts/spec.mjs bundle    --date YYYYMMDD --name <需求名>
@@ -151,14 +153,16 @@ node scripts/spec.mjs component --id <组件id> --label <显示名> --date YYYYM
 node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印真实目录，不依赖手写清单
 ```
 
-- `editor` 重复执行 = 复用编辑器、只切换工作区；`--force` 才重建 `.editor/`（不动任何内容产物）。
+- `editor` 重复执行 = 复用工作区内的编辑器；`--force` 才重新播种（不动任何内容产物）。
+  `--from` 指定继承来源，缺省继承最近一个需求工作区的编辑器；都没有时用技能模板。
 - `build` / `bundle` 失败时退出码非零且不写产物。
 
 ## 实现要求
 
-1. **单一产物根**：内容只写 `<项目根>/ae/spec/<date>/<name>/`；编辑器固定在 `<项目根>/ae/spec/.editor/`，不写进需求工作区。
-2. **编辑器自包含**：`.editor/` 自带 `lib/`（检查 / 构建 / 打包 / 模型）、`catalog/`（内置目录）、`src/`、`tools/`；
-   运行时不依赖技能目录，产物里不出现任何本机绝对路径。
+1. **单一产物根**：内容与它的编辑器都只写 `<项目根>/ae/spec/<date>/<name>/`；不存在项目级共享编辑器。
+2. **编辑器随需求演进**：`.editor/` 是需求目录内的可运行 npm 项目，自带 `lib/`（检查 / 构建 / 打包 / 模型）、`catalog/`（内置目录）、`src/`、`tools/`；
+   新需求默认从最近一个需求的副本继承，复制时跳过 `node_modules/`、`dist/`、`.vite/`，到新目录重新 `npm install`；
+   每个副本独立演进，不回写其它需求；运行时不依赖技能目录，产物里不出现任何本机绝对路径。
 3. **单一实现**：技能脚本 `scripts/spec.mjs` 与编辑器 `tools/*.mjs` 共用 `assets/editor-template/lib/`，不重复实现检查/构建/打印。
 4. **文档与原型分离**：`sections` 与 `prototype.pages[].elements` 分属不同空间；正文只在 `docs/*.md`，`spec.json` 只存目录。
 5. **批注单一锚点**：只存 `targetId`；作用域、所属页面、锚点标签全部派生，不存 `scope` / `pageId` 副本。
@@ -178,7 +182,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 
 ## 输出位置约束
 
-- **执行会话当前目录 `<cwd>` 是唯一项目根**；内容固定写在 `<cwd>/ae/spec/<YYYYMMDD>/<需求名>/`，日志写在 `<cwd>/ae/logs/spec/`。
+- **执行会话当前目录 `<cwd>` 是唯一项目根**；内容与编辑器固定写在 `<cwd>/ae/spec/<YYYYMMDD>/<需求名>/`（编辑器在其 `.editor/` 子目录），日志写在 `<cwd>/ae/logs/spec/`。
 - **多期需求 / 多版本靠目录隔离**：日期层隔离批次，需求名隔离同批次版本。
 - 需求来源目录、技能安装目录、临时目录都**只作为读取输入**，一律不得当作产物根。
 - 调用 `scripts/spec.mjs` 时始终在 `<cwd>` 下执行；只用 `--date` / `--name` 指定工作区。
@@ -195,7 +199,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 | `<工作区>/dist/spec.html` | **自包含只读页**：原型 + 文档正文 + 批注 + 图片，双击即开 |
 | `<工作区>/dist/spec.json` | 导出目录（与工作区同构，不含正文） |
 | `<工作区>/dist/<标题>-<日期>.zip` | 交付包 |
-| `ae/spec/.editor/` | 项目级编辑器（工具，不属于某个需求） |
+| `<工作区>/.editor/` | 需求级编辑器（可运行；从上一需求继承，独立演进） |
 | `ae/logs/spec/` | 日志 |
 
 > 内置目录 **81 个组件 / 图表**（含 38 张离线地图，全国 + 省级 + 市级，广州 / 成都 / 杭州 / 武汉可下钻）、
@@ -227,7 +231,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 
 - [ ] `<工作区>/spec.json` 合法，章节 / 页面 / 元素 / 批注结构符合 `references/spec-model.md`；章节不内嵌正文。
 - [ ] `<工作区>/docs/` 下一章一份 `.md`；新增 / 改名 / 删除章节时文件同步增删，旧文件不残留，手写未登记文档不误删。
-- [ ] 产物位于 `ae/spec/<YYYYMMDD>/<需求名>/`；编辑器位于 `ae/spec/.editor/`；不同日期 / 需求名互不覆盖。
+- [ ] 产物位于 `ae/spec/<YYYYMMDD>/<需求名>/`；编辑器位于该工作区的 `.editor/`；不同日期 / 需求名互不覆盖。
 - [ ] 编辑器产物不含本机绝对路径，换机 / 搬家后 `npm run dev` 仍可用。
 - [ ] 文档视图可增删章节、编辑 Markdown（编辑 / 分栏 / 预览），改动实时写回 `docs/*.md` 与 `spec.json`。
 - [ ] Mermaid（flowchart / sequenceDiagram / stateDiagram / pie）在编辑器与导出页都渲染为 SVG；不支持的图保留源码并提示。
@@ -235,7 +239,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - [ ] 批注只存 `targetId`；锚章节的在文档视图、锚页面/元素的在原型视图；删除锚点时批注同步删除。
 - [ ] 目录条目可被加载、合并与覆盖；非法模块被跳过并记录；`spec.mjs catalog` 打印的清单与实现一致。
 - [ ] 缺组件时可在编辑器内联表单新建，模块写入 `<工作区>/catalog/<id>.js`，刷新后可拖入、可导出。
-- [ ] `spec.mjs editor --date --name` 生成 `.editor/` 与工作区；`npm install` 后 `npm run dev` 可启动。
+- [ ] `spec.mjs editor --date --name` 在工作区内生成 `.editor/`（缺省继承最近一个需求）；`npm install` 后 `npm run dev` 可启动。
 - [ ] 组件库可拖拽到画布，元素显示 `render()` 的真实 DOM/SVG；属性面板由 `propSchema` 生成，改动实时写回。
 - [ ] 组件库按类型分组、可折叠、可搜索；元素可拖动、8 向缩放、框选、`Alt` 拖拽复制、方向键微调、吸附参考线。
 - [ ] 多选可组合 / 取消组合；组合整体复制 / 移动 / 删除，粘贴后组合关系保留且 id 全部换新。

@@ -168,8 +168,7 @@ npm run check
 > `run-tests.mjs --filter <关键字>` 过滤不到任何测试文件时**以退出码 1 结束**，
 > 避免 CI 里过滤器写错却静默变绿。
 
-> Python 技能（见 `ae-qwen3-tts`）的自测不进 `npm test`：用技能自带的
-> `python tests/test_tts.py --fast` 跑，退出码 0=通过、1=失败。
+> Python 技能的自测不进 `npm test`：用技能自带的 Python 测试命令跑，退出码 0=通过、1=失败。
 
 `npm run doctor` 额外探测外部工具（git / node / python / officecli / ffmpeg 等）是否可用，仅提示不阻断。
 

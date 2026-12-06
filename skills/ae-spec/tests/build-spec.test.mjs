@@ -171,6 +171,25 @@ test('renderStaticHtml：仅文档时无视图切换，默认文档视图', () =
   assert.ok(html.includes('class="layout" data-view="doc"'))
 })
 
+test('导出页外壳：定高 flex 布局，不写死头部高度，空批注不占列', () => {
+  const html = renderStaticHtml(makeSkeleton())
+  assert.ok(html.includes('<body class="has-viewbar">'), '双视图导出应有定高外壳')
+  assert.ok(html.includes('body.has-viewbar{display:flex;flex-direction:column'), '外壳应是定高 flex 列')
+  assert.ok(!html.includes('calc(100vh - 150px)'), '外壳高度不能写死头部像素值')
+  assert.ok(html.includes('.view-doc{display:grid'), '文档视图应保持两栏网格')
+  assert.ok(!html.includes('.view{display:block}'), '通用 .view 规则会覆盖 view-doc 的两栏网格')
+  assert.ok(!html.includes('class="layout has-viewbar has-annos"'), '无批注时不应预留批注列')
+  assert.ok(!html.includes('<aside class="annos">'), '无批注时不渲染批注面板')
+})
+
+test('导出页外壳：有批注时保留批注列', () => {
+  const spec = makeSkeleton()
+  spec.annotations = [{ id: 'a1', targetId: spec.sections[0].id, category: 'todo', severity: 'minor', status: 'open', text: '章节批注' }]
+  const html = renderStaticHtml(spec)
+  assert.ok(html.includes('class="layout has-viewbar has-annos" data-view="proto"'))
+  assert.ok(html.includes('<aside class="annos">'))
+})
+
 test('导出页运行时是真实可编译函数，自动预览不触发真实全屏', () => {
   const source = runPrototype.toString()
   assert.doesNotThrow(() => new Function(`(${source})`))

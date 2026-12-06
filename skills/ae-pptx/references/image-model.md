@@ -6,8 +6,8 @@
 
 | 类别 | 放哪里 | 字段 |
 |------|--------|------|
-| **模型接入信息** | `ae.jsonc` 的 `ae-pptx.imageModel` | `provider` / `baseUrl` / `path` / `model` / `apiKeyEnv` / `timeoutSec` / `responsePath` / `headers` / `body` |
-| **生成参数** | **调用时由技能传入** | 尺寸 `--size` / `--aspect`、质量 `--quality`、风格 `--style`、反向提示词 `--negative` |
+| **模型接入信息** | `ae.jsonc` 的 `ae-pptx.imageModel` | `provider` / `baseUrl` / `path` / `editPath` / `model` / `apiKeyEnv` / `timeoutSec` / `responsePath` / `headers` / `body` / `modes` / `script` / `scriptArgs` |
+| **生成参数** | **调用时由技能传入** | 模式 `--mode`、参考图 `--input`、局部编辑 `--mask`、尺寸 `--size` / `--aspect`、质量 `--quality`、风格 `--style`、反向提示词 `--negative` |
 
 **配置文件里不写图片尺寸。** 尺寸取决于「这张图要放在 PPT 的哪个位置、占多大版面」，
 这是每次排版都要重新判断的事，由技能在调用时自主决定；配置只负责"能不能连上模型"。
@@ -32,6 +32,8 @@
 
 ## 2. 配置样例（只写接入信息）
 
+默认就是 gpt-image 官方接口，全部字段都可以省略：
+
 ```jsonc
 {
   "$schema": "https://gitee.com/jiangqiang1996/ai-agent-engine/raw/master/ae.schema.json",
@@ -40,7 +42,7 @@
     "imageModel": {
       "provider": "openai",
       "baseUrl": "https://api.openai.com/v1",
-      "model": "gpt-image-1",
+      "model": "gpt-image-2.6-sunburst",
       "apiKeyEnv": "OPENAI_API_KEY",
       "timeoutSec": 180
     }
@@ -48,20 +50,47 @@
 }
 ```
 
+换成中转站只改 `baseUrl` / `model` / `apiKeyEnv`：
+
+```jsonc
+"imageModel": {
+  "provider": "openai",
+  "baseUrl": "https://your-relay.example.com/v1",
+  "model": "gpt-image-2.6-sunburst",
+  "apiKeyEnv": "MY_IMAGE_KEY"
+}
+```
+
+接入自有模型（自定义脚本）：
+
+```jsonc
+"imageModel": {
+  "script": "./my-image-model.mjs",
+  "scriptArgs": []
+}
+```
+
 ### 字段
 
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 |------|------|------|------|------|
-| `provider` | string | 是 | — | `openai` / `gemini` / `dashscope` / `custom` |
-| `baseUrl` | string | 是 | 按 provider | 服务地址（不带结尾斜杠） |
-| `model` | string | 是 | — | 模型名 |
+| `provider` | string | 否 | `openai` | `openai` / `gemini` / `dashscope` / `custom` |
+| `baseUrl` | string | 否 | 按 provider | 服务地址（不带结尾斜杠）；`openai` 默认官方地址，可换中转站 |
+| `model` | string | 否 | 内置默认模型 | 模型名 |
 | `apiKey` | string | 二选一 | — | **密钥本体**（优先级高于 `apiKeyEnv`）；仅限本机私有配置 |
 | `apiKeyEnv` | string | 二选一 | 按 provider | 存放密钥的**环境变量名**（推荐方式） |
-| `path` | string | 否 | 按 provider | 请求路径，`gemini` 会自动拼 `:generateContent` |
+| `path` | string | 否 | 按 provider | 文生图请求路径，`gemini` 会自动拼 `:generateContent` |
+| `editPath` | string | 否 | 按 provider | 图生图/图片编辑请求路径（`openai` 兼容默认 `/images/edits`） |
 | `timeoutSec` | number | 否 | 180 | 超时秒数（也能用 `--timeout` 覆盖） |
 | `responsePath` | string | 否 | 空 | 自定义响应取值路径，如 `result.images.0` |
 | `body` | object | 否 | 空 | 追加到请求体的字段（只放网关特有字段，**不要在这里写 size**） |
 | `headers` | object | 否 | 空 | 追加到请求头的字段 |
+| `modes` | string[] | 否 | 自动推断 | 显式声明支持的模式：`text-to-image` / `image-to-image` / `image-edit` |
+| `script` | string | 否 | 空 | 自定义图片脚本路径（相对 `ae.jsonc` 解析），配置后优先于 HTTP 产线 |
+| `scriptArgs` | string[] | 否 | 空 | 传给自定义脚本的额外命令行参数 |
+
+> `script` 存在时，`provider` / `baseUrl` / `model` / 密钥都不是必需的；
+> 脚本不可用时会自动降级回 HTTP 产线（若密钥可用），再不行落到 `html-to-image`。
 
 ### 密钥怎么写
 
@@ -78,12 +107,15 @@
 
 ### 默认值
 
-| provider | baseUrl | path | apiKeyEnv | 默认尺寸 |
-|----------|---------|------|-----------|---------|
-| `openai` | `https://api.openai.com/v1` | `/images/generations` | `OPENAI_API_KEY` | `1536x1024`（`dall-e-3` 为 `1024x1024`） |
-| `gemini` | `https://generativelanguage.googleapis.com/v1beta` | 自动 | `GEMINI_API_KEY` | 不适用（用 `aspectRatio`） |
-| `dashscope` | `https://dashscope.aliyuncs.com/api/v1` | `/services/aigc/text2image/image-synthesis` | `DASHSCOPE_API_KEY` | `1664*928` |
-| `custom` | `http://127.0.0.1:8188` | `/images/generations` | `OPENAI_API_KEY` | `1536x1024` |
+| provider | baseUrl | path | editPath | apiKeyEnv | 默认尺寸 |
+|----------|---------|------|----------|-----------|---------|
+| `openai` | `https://api.openai.com/v1` | `/images/generations` | `/images/edits` | `OPENAI_API_KEY` | `1536x1024`（`dall-e-2/3` 为 `1024x1024`） |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta` | 自动 | 同一端点 | `GEMINI_API_KEY` | 不适用（用 `aspectRatio`） |
+| `dashscope` | `https://dashscope.aliyuncs.com/api/v1` | `/services/aigc/text2image/image-synthesis` | 不支持 | `DASHSCOPE_API_KEY` | `1664*928` |
+| `custom` | `http://127.0.0.1:8188` | `/images/generations` | `/images/edits` | `OPENAI_API_KEY` | `1536x1024` |
+
+未配置 `model` 时使用内置默认模型（`gpt-image-2.6-sunburst`）。
+官方型号以快照名发布，中转站可能使用自己的别名，按实际服务填写即可。
 
 ---
 
@@ -147,6 +179,7 @@ negative=模糊,变形
 |-----------------|-----------|-----------|
 | `openai`（gpt-image 系列）/ `custom` | `1024x1024` / `1536x1024` / `1024x1536` | `1:1→1024x1024`、`3:2→1536x1024`、`2:3→1024x1536`、`16:9→1536x1024`、`9:16→1024x1536`、`4:3→1536x1024` |
 | `openai`（`dall-e-3`） | `1024x1024` / `1792x1024` / `1024x1792` | `1:1→1024x1024`、`3:2→1792x1024`、`2:3→1024x1792`、`16:9→1792x1024`、`9:16→1024x1792`、`4:3→1792x1024` |
+| `openai`（`dall-e-2`） | `1024x1024` | 只支持方图 |
 | `dashscope` | `1328*1328` / `1664*928` / `928*1664` | `1:1→1328*1328`、`16:9→1664*928`、`9:16→928*1664`、`4:3→1664*928` |
 | `gemini` | 不接受 size，只接受 `aspectRatio` | 宽高比直接生效；`size` 会被折算成最接近的 `aspectRatio` |
 
@@ -164,13 +197,28 @@ negative=模糊,变形
 
 ### openai（OpenAI 兼容）
 
+文生图（JSON）：
+
 ```
 POST {baseUrl}/images/generations
 Authorization: Bearer <key>
 { "model": "...", "prompt": "...", "n": 1, "size": "1536x1024", "quality": "high" }
 ```
 
-覆盖 OpenAI、硅基流动、OneAPI / NewAPI、vLLM 等一切兼容该协议的网关。
+图生图 / 图片编辑（multipart，`image[]` 可多张，`mask` 可选）：
+
+```
+POST {baseUrl}/images/edits
+Authorization: Bearer <key>
+Content-Type: multipart/form-data（fetch 自动生成 boundary）
+
+model=...  prompt=...  n=1  size=1536x1024
+image[]=@ref.png
+mask=@mask.png（仅 image-edit）
+```
+
+覆盖 OpenAI 官方、硅基流动、OneAPI / NewAPI、vLLM 等一切兼容该协议的网关。
+`editPath` 可单独改成中转站的编辑端点。
 
 ### gemini
 
@@ -182,6 +230,8 @@ x-goog-api-key: <key>
 ```
 
 `aspectRatio` 由 `--aspect` 传入（或由 `--size` 折算），仅本 provider 生效。
+图生图时参考图以 `inlineData` 追加到 `parts`（`{"inlineData":{"mimeType":"image/png","data":"<base64>"}}`）；
+Gemini 不支持 mask 局部编辑，`image-edit` 会自动降级为 `image-to-image`。
 
 ### dashscope（阿里云百炼）
 
@@ -234,7 +284,70 @@ OpenAI 兼容网关（含各类聚合平台）常有几处差异，实测踩过�
 
 ---
 
-## 5. 密钥安全
+## 5. 配图模式与能力探测
+
+### 5.1 四个标准模式
+
+| 模式 | 含义 | 需要图片模型 |
+|------|------|-------------|
+| `html-to-image` | HTML/SVG 图表、图示 | 否（始终可用） |
+| `text-to-image` | 纯提示词生成 | 是 |
+| `image-to-image` | 参考图整体重绘 / 风格迁移 | 是 |
+| `image-edit` | 原图 + mask 局部编辑 | 是 |
+
+`--check` 会列出本次可用的全部模式：
+
+```bash
+node <技能目录>/scripts/generate-image.mjs --check
+node <技能目录>/scripts/generate-image.mjs --check --json
+```
+
+能力来源：
+
+- `provider` + `model` 自动推断（`imageModel.modes` 可显式覆盖）；
+- `script` 通过 `{ "action": "capabilities" }` 自行声明。
+
+### 5.2 自动降级
+
+运行时按下列顺序自动降级，不会因单张图失败阻塞 PPT：
+
+1. 请求的模式 → 更低一级的模式（`image-edit → image-to-image → text-to-image`）
+2. 同一模式内：自定义脚本 → HTTP 图片模型
+3. 全部失败：落 `html-to-image` 保底（`--no-fallback` 可关闭）
+
+### 5.3 自定义脚本契约
+
+stdin 收 JSON，stdout 回 JSON，图片由脚本写到 `out`：
+
+```jsonc
+// 能力探测
+{ "action": "capabilities" }
+// → { "ok": true, "modes": ["text-to-image", "image-to-image"] }
+
+// 生成
+{
+  "action": "generate",
+  "mode": "image-to-image",
+  "prompt": "改成水彩风格",
+  "out": "/abs/path/out.png",
+  "input": ["/abs/path/ref.png"],
+  "size": "1536x1024",
+  "aspect": "16:9",
+  "quality": "high",
+  "style": "水彩",
+  "negativePrompt": "模糊"
+}
+// → { "ok": true, "out": "/abs/path/out.png", "mimeType": "image/png" }
+```
+
+运行方式按扩展名推断：`.mjs/.js/.cjs` 用 node，`.py` 用 python，其余直接执行。
+密钥只通过环境变量继承，不进入命令行参数或日志。
+脚本失败、超时或输出非法 JSON 都会被当作不可用并自动降级。
+完整的对接步骤、Node/Python 模板与自测清单见 [自定义图片脚本接入指南](custom-image-script.md)。
+
+---
+
+## 6. 密钥安全
 
 - **推荐做法**：配置文件里只写环境变量名（`apiKeyEnv`），密钥从环境变量读取：
 
@@ -252,18 +365,24 @@ OpenAI 兼容网关（含各类聚合平台）常有几处差异，实测踩过�
 
 ---
 
-## 6. 命令
+## 7. 命令
 
 > 在**项目根目录**下执行，脚本路径写技能目录的绝对路径；也可加 `--cwd <项目根>` 显式指定
 > （相对路径与 `ae.jsonc` 查找都以此为基准）。
 
 ```bash
-# 检查配置（不调用模型）
+# 检查配置与可用模式（不调用模型）
 node <技能目录>/scripts/generate-image.mjs --check
 node <技能目录>/scripts/generate-image.mjs --check --json
 
-# 生成（尺寸等默认值写在提示词里）
+# 文生图（尺寸等默认值写在提示词里）
 node <技能目录>/scripts/generate-image.mjs --prompt "描述 @aspect=16:9" --out ae/pptx/assets/hero.png
+
+# 图生图（参考图整体重绘）
+node <技能目录>/scripts/generate-image.mjs --prompt "改成水彩风格" --input ae/pptx/assets/ref.png --out ae/pptx/assets/hero2.png
+
+# 图片编辑（局部修改）
+node <技能目录>/scripts/generate-image.mjs --prompt "把背景改成深蓝" --input ae/pptx/assets/hero.png --mask ae/pptx/tmp/mask.png --out ae/pptx/assets/hero3.png
 
 # 临时覆盖某个默认值
 node <技能目录>/scripts/generate-image.mjs --prompt "描述 @aspect=16:9" --aspect 1:1
@@ -275,22 +394,27 @@ node <技能目录>/scripts/generate-image.mjs --prompt "描述" --dry-run --jso
 | 参数 | 说明 |
 |------|------|
 | `--prompt` | 提示词（必填）；可内嵌 `@key=value` / `[params]` 生成参数默认值 |
+| `--mode` | 显式指定模式：`text-to-image` / `image-to-image` / `image-edit`；缺省按输入推断 |
+| `--input` | 参考图 / 原图路径（可重复，也可逗号分隔） |
+| `--mask` | 局部编辑区域（带 alpha 通道）；传入即按 `image-edit` 处理 |
 | `--out` | 输出路径 |
 | `--name` | 输出文件名主干（写到默认输出目录） |
 | `--cwd` | 工作根目录（相对路径与配置查找的基准） |
 | `--size` | 图片尺寸，如 `1536x1024`（覆盖提示词里的默认值） |
 | `--aspect` | 宽高比，如 `16:9`（覆盖提示词里的默认值） |
-| `--quality` | 质量档位（`standard` / `hd` / `high`） |
+| `--quality` | 质量档位（`low` / `medium` / `high` / `auto`） |
 | `--style` | 风格描述（追加到提示词末尾） |
 | `--negative` | 反向提示词（追加到提示词） |
 | `--timeout` | 超时秒数（覆盖配置里的 `timeoutSec`） |
 | `--dry-run` | 只构造请求，不调用 |
+| `--no-fallback` | 所有生图方式失败时不落 HTML/SVG 保底 |
 | `--json` | JSON 输出 |
 
-**输出字段**（`--json`）：`out` / `bytes` / `mimeType` / `provider` / `model` / `prompt` /
-`requestedSize` / `requestedAspect` / `sentSize` / `sizeSource` / `sizeVia` /
-`quality` / `style` / `width` / `height`。
+**输出字段**（`--json`）：`mode` / `degradedFrom` / `out` / `bytes` / `mimeType` / `provider` / `model` / `prompt` /
+`inputs` / `mask` / `requestedSize` / `requestedAspect` / `sentSize` / `sizeSource` / `sizeVia` /
+`quality` / `style` / `width` / `height`；落 HTML 保底时为 `fallback` / `out` / `width` / `height` / `attempts`。
 
+- `mode` = 实际使用的模式；`degradedFrom` = 原始请求模式（发生模式降级时非空）。
 - `sentSize` = 实际发给模型的尺寸（宽高比会被换算成它）。
 - `sizeSource` = 参数来源：`cli`（命令行）/ `prompt`（提示词内嵌）/ `default`（provider 默认）。
 - `sizeVia` = 尺寸推导方式：`size`（直接给像素）/ `aspect`（由宽高比换算）/ `default`。
@@ -300,7 +424,7 @@ node <技能目录>/scripts/generate-image.mjs --prompt "描述" --dry-run --jso
 
 ---
 
-## 7. 未配置时的行为
+## 8. 未配置时的行为
 
 `--check` 返回非 0 时：
 
@@ -308,9 +432,13 @@ node <技能目录>/scripts/generate-image.mjs --prompt "描述" --dry-run --jso
 - PPT 配图只走 HTML → SVG 图表路径（见 [配图生成指南](illustrations.md)）。
 - 生成流程不中断，也不必向用户追问——直接用 SVG 图表完成配图。
 
+即使传了 `--prompt` 而所有生图方式都失败，脚本也会自动落一张 HTML/SVG 保底图
+（`--json` 输出 `fallback: "html-to-image"`），不会让 PPT 流程中断。
+保底图只用于兜底，重要页面应改用 `html-to-image` 的卡片/流程图/图表重做。
+
 ---
 
-## 8. 排查
+## 9. 排查
 
 | 现象 | 原因 | 处理 |
 |------|------|------|
@@ -324,3 +452,10 @@ node <技能目录>/scripts/generate-image.mjs --prompt "描述" --dry-run --jso
 | `调用超时` | 生成慢 | 调大 `timeoutSec` / `--timeout`，或换更快的模型、更小的尺寸 |
 | `输出不是合法 JSON` | 网关返回了 HTML 错误页 | 看 HTTP 状态码与 `baseUrl` |
 | 实际像素与请求尺寸不一致 | 模型静默回落 | 以输出的实际像素为准，或换该模型支持的尺寸 |
+| `图片生成失败` 且列出了多条尝试 | 脚本与 HTTP 模型都不可用 | 已自动落 HTML 保底；检查脚本/密钥，或直接改用 html-to-image |
+| `自定义图片脚本不存在` | `script` 路径写错（相对 `ae.jsonc`） | 改成相对 `ae.jsonc` 或绝对路径 |
+| `自定义图片脚本超时` | 脚本太慢 | 调大 `timeoutSec`，或优化脚本 |
+| `自定义图片脚本没有输出合法 JSON` | 脚本把日志写到了 stdout | 日志改到 stderr，stdout 只输出结果 JSON |
+| `image-edit 需要 --mask` | 想局部编辑却没给 mask | 加 `--mask`，或改用 `--mode image-to-image` |
+| `gemini 不支持 mask 局部编辑` | Gemini 没有 mask 参数 | 去掉 `--mask`，会自动降级为 image-to-image |
+| `未配置图生图/编辑端点` | provider 没有 `editPath` | 在 `ae.jsonc` 里配置 `imageModel.editPath`，或改用文生图 |

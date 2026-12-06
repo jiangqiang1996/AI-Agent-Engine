@@ -8,7 +8,7 @@
 
 | 层 | 位置 | 说明 |
 |---|---|---|
-| 内置层 | 编辑器模板 `assets/editor-template/catalog/*.js` | 随编辑器一起复制到 `<项目根>/ae/spec/.editor/catalog/` |
+| 内置层 | 编辑器模板 `assets/editor-template/catalog/*.js` | 随编辑器一起复制到 `<工作区>/.editor/catalog/` |
 | 本期层 | `<工作区>/catalog/*.js` | 用户扩展；**同名 `id` 覆盖内置层** |
 
 - 加载顺序：先内置层、后本期层，后加载者覆盖先加载者的同名 `id`。
@@ -75,7 +75,7 @@ export default {
 `assets/editor-template/catalog/_helpers.js` 是预制条目的公共工具箱（`esc/fmt/box/field/chartFrame/yGrid/legend/scale/niceMax/arcSector/svgRoot` 等），
 被同目录模块 `import { … } from './_helpers.js'`。它本身不是条目。
 
-> 本期模块可选：把 `.editor/catalog/_helpers.js` 复制一份到 `<工作区>/catalog/` 后即可复用；或写自包含模块（不 import 任何东西）。
+> 本期模块可选：把 `<工作区>/.editor/catalog/_helpers.js` 复制一份到 `<工作区>/catalog/` 后即可复用；或写自包含模块（不 import 任何东西）。
 
 ## 新增一个图表/组件（最小示例）
 

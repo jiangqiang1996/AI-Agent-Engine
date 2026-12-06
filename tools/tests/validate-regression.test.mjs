@@ -13,30 +13,17 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-
-/**
- * 复制 skills/ 时跳过每个技能的 models/ 目录。
- *
- * skills/ae-qwen3-tts/models/ 是首次运行后下载的模型权重（GB 级），
- * 被 .gitignore 忽略但仍在工作区里。全量复制会让每个用例场景读写数 GB。
- */
-function copySkills(source, destination) {
-  cpSync(source, destination, {
-    recursive: true,
-    filter: (src) => basename(src) !== 'models',
-  })
-}
 
 /** 一次性搭好临时工作区：tools/ + skills/ + package.json + node_modules 联接 */
 function buildWorkspace(root) {
   rmSync(root, { recursive: true, force: true })
   mkdirSync(root, { recursive: true })
   cpSync(join(REPO_ROOT, 'tools'), join(root, 'tools'), { recursive: true })
-  copySkills(join(REPO_ROOT, 'skills'), join(root, 'skills'))
+  cpSync(join(REPO_ROOT, 'skills'), join(root, 'skills'), { recursive: true })
   cpSync(join(REPO_ROOT, 'package.json'), join(root, 'package.json'))
   const modulesLink = join(root, 'node_modules')
   if (existsSync(join(REPO_ROOT, 'node_modules')) && !existsSync(modulesLink)) {
@@ -225,10 +212,10 @@ const SCENARIOS = [
   },
   {
     title: 'Python 脚本语法错误',
-    skill: 'ae-qwen3-tts',
+    skill: 'ae-unit-test',
     expect: /Python 脚本语法错误/,
     apply(root) {
-      const file = join(root, 'skills', 'ae-qwen3-tts', 'scripts', 'broken.py')
+      const file = join(root, 'skills', 'ae-unit-test', 'scripts', 'broken.py')
       writeFileSync(file, 'def broken(:\n    pass\n')
     },
   },
@@ -291,7 +278,7 @@ test('校验器能拦住已修复的历史缺陷', async (t) => {
     await t.test(scenario.title, () => {
       // 每个场景从干净副本开始
       rmSync(join(root, 'skills'), { recursive: true, force: true })
-      copySkills(join(REPO_ROOT, 'skills'), join(root, 'skills'))
+      cpSync(join(REPO_ROOT, 'skills'), join(root, 'skills'), { recursive: true })
 
       const before = errorsOf(validate(root), scenario.skill)
       assert.equal(
