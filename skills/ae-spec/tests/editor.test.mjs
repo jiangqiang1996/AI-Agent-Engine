@@ -69,12 +69,14 @@ test('Vue 编辑项目模板齐全，且不残留 React 痕迹', () => {
     'src/components/DocumentPanel.vue',
     'src/components/AnnotationPanel.vue',
     'src/components/LayerList.vue',
+    'src/components/PreviewOverlay.vue',
     'src/components/PropertyPanel.vue',
     'src/components/ShortcutHelp.vue',
     'src/components/ToolBar.vue',
     'src/composables/useSpec.js',
     'src/composables/useCanvasInteraction.js',
     'src/composables/useExport.js',
+    'src/composables/usePreview.js',
     'tools/build.mjs',
     'tools/check.mjs',
     'tools/context.mjs',
@@ -113,7 +115,7 @@ test('vite 配置注册 Vue 插件，本地 API 覆盖加载 / 保存 / 目录 /
   assert.match(config, /from '@vitejs\/plugin-vue'/)
   assert.match(config, /plugins:\s*\[vue\(\),/)
   assert.ok(!/plugin-react/.test(config))
-  for (const route of ['/api/load', '/api/save', '/api/catalog', '/api/upload', '/api/asset/', '/api/component', '/api/export-bundle']) {
+  for (const route of ['/api/load', '/api/save', '/api/catalog', '/api/upload', '/api/asset/', '/api/component', '/api/export-bundle', '/api/preview']) {
     assert.ok(config.includes(route), `缺少路由 ${route}`)
   }
   assert.ok(!config.includes("path === '/api/file'"), '图片只走工作区 assets 路由，不再暴露任意项目文件')
@@ -269,12 +271,30 @@ test('工具栏按视图分流：文档视图不显示页面与画布专属操�
   assert.match(toolbar, /PAGE_PRESENTS/)
   assert.match(toolbar, /PAGE_BACKGROUNDS/)
   assert.match(toolbar, /PAGE_PRESETS/)
+  assert.match(toolbar, /emit\('preview'\)/)
   assert.match(toolbar, /emit\('export-bundle'\)/)
   assert.match(toolbar, /emit\('save'\)/)
   assert.match(toolbar, /emit\('undo'\)/)
   assert.match(toolbar, /emit\('redo'\)/)
   assert.match(toolbar, /toggle-help/)
   assert.ok(!toolbar.includes('__custom" :value'), '不再保留点了没反应的自定义底色选项')
+})
+
+test('导出预览复用构建渲染链，不另写一套实现', () => {
+  const config = read('vite.config.js')
+  assert.match(config, /renderStaticHtml/)
+  assert.match(config, /inlineSpecImages/)
+  assert.match(config, /path === '\/api\/preview'/)
+  const preview = read('src/composables/usePreview.js')
+  assert.match(preview, /\/api\/preview/)
+  assert.match(preview, /startPageId/, '预览应从当前页起步')
+  const overlay = read('src/components/PreviewOverlay.vue')
+  assert.match(overlay, /srcdoc/)
+  assert.match(overlay, /allowfullscreen/)
+  const app = read('src/App.vue')
+  assert.match(app, /PreviewOverlay/)
+  assert.match(app, /usePreview/)
+  assert.match(app, /@preview="openPreview"/)
 })
 
 test('原型页签在页面很多时横向滚动，不换行挤压工具栏', () => {

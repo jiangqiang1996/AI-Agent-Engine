@@ -299,6 +299,7 @@ export function renderStaticHtml(spec, options = {}) {
     prototype: {
       pages: pages.map((page) => ({
         id: page.id,
+        name: page.name || page.id,
         elements: (Array.isArray(page.elements) ? page.elements : []).map((element) => ({ id: element.id })),
       })),
     },

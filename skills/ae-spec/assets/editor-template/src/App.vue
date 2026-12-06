@@ -6,6 +6,7 @@ import ContextMenu from './components/ContextMenu.vue'
 import DocumentPanel from './components/DocumentPanel.vue'
 import LayerList from './components/LayerList.vue'
 import AnnotationPanel from './components/AnnotationPanel.vue'
+import PreviewOverlay from './components/PreviewOverlay.vue'
 import PropertyPanel from './components/PropertyPanel.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import ToolBar from './components/ToolBar.vue'
@@ -13,6 +14,7 @@ import { useSpec } from './composables/useSpec.js'
 import { useCatalog, resolveSrc } from './catalog.js'
 import { useCanvasInteraction } from './composables/useCanvasInteraction.js'
 import { useExport } from './composables/useExport.js'
+import { usePreview } from './composables/usePreview.js'
 import { PAGE_BACKGROUNDS, PAGE_PRESETS, pageBackground, pageTheme } from './constants.js'
 import { collectFields } from './render.js'
 import { clamp, newId } from './model.js'
@@ -158,6 +160,10 @@ const { draft, guides, startDrag, startResize, fitZoom: fitZoomOf } = useCanvasI
   onDuplicateForDrag: (ids) => duplicateForDrag(ids),
 })
 const exporter = useExport({ setStatus, stageRef, page })
+const {
+  previewOpen, previewHtml, previewLoading, previewError,
+  openPreview, closePreview, refreshPreview,
+} = usePreview({ spec, currentPageId, setStatus })
 
 /* ---------------- 启动 ---------------- */
 /** 目录与规格都就绪前不渲染工作区，避免先画「未知目录部件」再替换的闪烁 */
@@ -1083,6 +1089,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @toggle-help="helpOpen = !helpOpen"
       @save="saveNow"
       @view-change="setView"
+      @preview="openPreview"
       @export-bundle="exporter.exportBundle"
       @export-png="exporter.exportPng"
       @export-svg="exporter.exportSvg"
@@ -1247,5 +1254,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <span>正在加载需求规格与组件库…</span>
       </template>
     </div>
+
+    <PreviewOverlay
+      v-if="ready && previewOpen"
+      :html="previewHtml"
+      :loading="previewLoading"
+      :error="previewError"
+      @close="closePreview"
+      @refresh="refreshPreview"
+    />
   </div>
 </template>

@@ -6,8 +6,9 @@ import vue from '@vitejs/plugin-vue'
 
 import { runExport } from './lib/bundle.mjs'
 import { BUILTIN_CATALOG_DIR } from './lib/locate.mjs'
-import { isSafeCatalogFile, loadCatalog, makeSkeleton, mimeForFile } from './lib/model.mjs'
+import { inlineSpecImages, isSafeCatalogFile, loadCatalog, makeSkeleton, mimeForFile } from './lib/model.mjs'
 import { readWorkspaceSpec, writeWorkspaceSpec } from './lib/docs.mjs'
+import { renderStaticHtml } from './lib/static.mjs'
 import { isInside } from './lib/paths.mjs'
 import { scaffoldComponent } from './lib/scaffold.mjs'
 import { contextFrom } from './tools/context.mjs'
@@ -190,6 +191,33 @@ function apiPlugin() {
             const result = await runExport({ workspace })
             send(res, 200, result.buffer, 'application/zip', {
               'Content-Disposition': `attachment; filename="${encodeURIComponent(result.fileName)}"`,
+            })
+            return
+          }
+
+          if (path === '/api/preview' && req.method === 'POST') {
+            const text = (await readBody(req)).toString('utf8')
+            let spec
+            try {
+              spec = JSON.parse(text)
+            } catch (error) {
+              send(res, 400, { ok: false, error: `请求体不是合法 JSON：${error.message}` })
+              return
+            }
+            if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+              send(res, 400, { ok: false, error: '规格必须是 JSON 对象' })
+              return
+            }
+            const catalog = await loadCatalog({
+              builtinDir: BUILTIN_CATALOG_DIR,
+              projectDir: workspace.catalogDir,
+            })
+            // 与 npm run build 同一条渲染链：图片先内联，再渲染只读页，预览不是另一套实现
+            const inlined = inlineSpecImages(spec, workspace.dir)
+            send(res, 200, {
+              ok: true,
+              html: renderStaticHtml(inlined.spec, { catalog: catalog.entries }),
+              missing: inlined.missing,
             })
             return
           }

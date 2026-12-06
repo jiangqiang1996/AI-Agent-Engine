@@ -33,7 +33,7 @@ const emit = defineEmits([
   'zoom-in', 'zoom-out', 'fit', 'zoom-set',
   'undo', 'redo', 'group', 'ungroup', 'copy-page', 'paste-page', 'copy', 'cut', 'paste',
   'toggle-help', 'save', 'view-change',
-  'export-bundle', 'export-png', 'export-svg',
+  'preview', 'export-bundle', 'export-png', 'export-svg',
 ])
 
 const isPrototype = computed(() => props.view === 'prototype')
@@ -194,6 +194,7 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
 
       <button title="查看全部快捷键" @click="emit('toggle-help')">⌨ 快捷键</button>
       <button title="立即保存到 docs/ 与 spec.json（平时会自动保存）" @click="emit('save')">保存</button>
+      <button title="用当前内容生成导出页并直接交互预览（不写产物）" @click="emit('preview')">预览导出</button>
       <button class="primary" title="构建自包含只读页面并打包为 zip（双击 spec.html 即可离线查看）" @click="emit('export-bundle')">
         导出交付包
       </button>

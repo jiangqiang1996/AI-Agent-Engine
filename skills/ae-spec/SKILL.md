@@ -4,7 +4,7 @@ description: 把需求、追问结论或粗略描述变成可在浏览器实时�
 compatibility: 需要 Node.js 20+ 与 npm 10+：每个需求工作区自带一份可运行的 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 自包含，双击即可离线打开。
 metadata:
   author: ae-skills
-  version: 3.0.0
+  version: 3.1.0
   ae-group: 需求与设计
 ---
 
@@ -97,6 +97,8 @@ npm run dev      # 打开 http://127.0.0.1:5173
 - 编辑器只服务所在工作区（它的父目录）；新需求会复制上一需求的编辑器副本，改新副本不影响旧需求。
 - 顶部「原型 / 文档」切换：原型写回 `spec.json`，文档正文写回 `docs/*.md`。
 - 编辑停止约 600ms 自动保存；顶部「保存」立即写盘。
+- 顶部「预览导出」用当前内存内容渲染交付页（不写产物、从当前页起步），在浮层里直接交互；
+  原型内与页面名一致的文字（如左侧菜单项）点击即跳到对应页面，显式跳转 / 热区优先。
 - 操作细节（快捷键、组合、热区、批注、草图导出）见 `references/editor-guide.md`。
 
 ### 阶段 3：画原型、写文档、落批注
@@ -163,7 +165,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 2. **编辑器随需求演进**：`.editor/` 是需求目录内的可运行 npm 项目，自带 `lib/`（检查 / 构建 / 打包 / 模型）、`catalog/`（内置目录）、`src/`、`tools/`；
    新需求默认从最近一个需求的副本继承，复制时跳过 `node_modules/`、`dist/`、`.vite/`，到新目录重新 `npm install`；
    每个副本独立演进，不回写其它需求；运行时不依赖技能目录，产物里不出现任何本机绝对路径。
-3. **单一实现**：技能脚本 `scripts/spec.mjs` 与编辑器 `tools/*.mjs` 共用 `assets/editor-template/lib/`，不重复实现检查/构建/打印。
+3. **单一实现**：技能脚本 `scripts/spec.mjs` 与编辑器 `tools/*.mjs` 共用 `assets/editor-template/lib/`，不重复实现检查/构建/打印；编辑器内预览同样走 `lib/static.mjs`，与 `npm run build` 同一渲染链。
 4. **文档与原型分离**：`sections` 与 `prototype.pages[].elements` 分属不同空间；正文只在 `docs/*.md`，`spec.json` 只存目录。
 5. **批注单一锚点**：只存 `targetId`；作用域、所属页面、锚点标签全部派生，不存 `scope` / `pageId` 副本。
 6. **图片工作区相对路径**：`assets/<图片文件名>`；检查与内联都限制在工作区内，越界/绝对路径直接报缺失，交付包因此可重新导入。
@@ -255,6 +257,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - [ ] `npm run check` 只读、退出码为 0（渲染与素材问题清零），不产生 `dist/`。
 - [ ] `npm run build` 检查通过才产出 `dist/spec.html` + `dist/spec.json`；失败时不写任何产物。
 - [ ] `spec.html` **双击即可离线打开**，不依赖本地服务；不出现外部请求。
+- [ ] 编辑器「预览导出」用当前内存内容渲染只读页：不写产物、图片内联、从当前页起步；原型内显式跳转 / 热区可交互，与页面名一致的文字（如左侧菜单项）点击可跳到对应页面。
 - [ ] 交付包含 `spec.html`、`spec.json`、`docs/`、`assets/`、`catalog/`、`README.md`，放回工作区后可继续编辑。
 - [ ] 页面分辨率、底色可设；同一组件在深底页与白底页自动切换深浅配色。
 - [ ] 页面用 `comp-rule` 写明必要规则，规则在导出页中可见。

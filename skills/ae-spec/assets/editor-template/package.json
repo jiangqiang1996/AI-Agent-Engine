@@ -1,6 +1,6 @@
 {
   "name": "ae-spec-editor",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "description": "需求规格实时编辑器（需求级 Vue 3 + Vite 设计画布）",

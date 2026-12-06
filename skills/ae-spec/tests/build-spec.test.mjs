@@ -172,6 +172,7 @@ test('renderStaticHtml：自包含、视图切换、弹层与批注按锚点派�
   assert.ok(html.includes('data-start="page-1"'))
   assert.ok(html.includes('data-present="modal"'))
   assert.ok(html.includes('data-link="page:page-2"'))
+  assert.ok(html.includes('"name":"列表"'), '内嵌页面名供原型内按名跳转')
   assert.ok(html.includes('<svg'))
   assert.ok(html.includes('class="sec-pages"'), '文档章节应有对应原型入口')
   assert.ok(html.includes('data-anno-kind="prototype"'))
@@ -302,6 +303,8 @@ test('导出页运行时是真实可编译函数，自动预览不触发真实�
   assert.match(source, /data-proto-total/, '批注计数应读分作用域总数')
   assert.match(source, /function scrollToSection/, '章节跳转应定位标题并高亮目录')
   assert.match(source, /setActiveSection/, '文档目录应跟随滚动高亮')
+  assert.match(source, /function autoPageId/, '原型内同名文字应可直接跳转')
+  assert.match(source, /pageByName/, '按页面名索引跳转目标')
 })
 
 test('jsonForScript 转义 < 与行分隔符', () => {

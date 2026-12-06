@@ -91,6 +91,43 @@ test('E2E：原型页签切换、点击跳转、返回', { skip: SKIP }, async (
   assert.deepEqual(afterBack, ['home'], '返回后应回到 home')
 })
 
+test('E2E：原型内与页面名一致的文字可直接点击跳转，显式交互优先', { skip: SKIP }, async (t) => {
+  const { browser } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const home = model.defaultPage({ id: 'home', name: '首页' })
+    const users = model.defaultPage({ id: 'users', name: '用户管理' })
+    const roles = model.defaultPage({ id: 'roles', name: '角色管理' })
+    home.elements.push(
+      el('comp-sidenav', 20, 20, { title: '菜单', items: [{ label: '用户管理' }, { label: '角色管理' }] }, null, 'menu'),
+    )
+    // 文字同样是「角色管理」，但显式配置了跳转：必须听显式配置的
+    home.elements.push(el('comp-button', 260, 20, { text: '角色管理' }, { type: 'page', pageId: 'users' }, 'explicit'))
+    users.elements.push(el('comp-button', 20, 20, { text: '返回' }, { type: 'back' }, 'back-home'))
+    return {
+      meta: { title: 'E2E 按名跳转', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [],
+      prototype: { startPageId: 'home', pages: [home, users, roles] },
+      annotations: [],
+    }
+  })
+
+  const activePage = () => browser.evaluate(
+    '(document.querySelector(".proto-page.active") || {}).getAttribute ? document.querySelector(".proto-page.active").getAttribute("data-page") : ""',
+  )
+
+  // 左侧菜单「用户管理」→ 同名页面
+  await browser.clickAt('#menu [data-prop="items.0.label"]')
+  assert.equal(await activePage(), 'users', '菜单名与页面名一致时应跳转')
+
+  // 返回首页
+  await browser.clickAt('#back-home')
+  assert.equal(await activePage(), 'home')
+
+  // 显式跳转优先于同名匹配
+  await browser.clickAt('#explicit')
+  assert.equal(await activePage(), 'users', '显式跳转应优先于按名匹配')
+})
+
 test('E2E：弹窗、抽屉的打开与关闭', { skip: SKIP }, async (t) => {
   const { browser } = await openApp(t, async () => {
     const { model, el } = await catalogFor()

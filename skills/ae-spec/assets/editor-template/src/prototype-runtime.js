@@ -93,7 +93,7 @@ export function runPrototype() {
   const fit = root.querySelector('.proto-fit')
   const stage = root.querySelector('.proto-stage')
 
-  /** 内嵌规格：只保留批注跳转需要的「元素 → 页面」结构 */
+  /** 内嵌规格：批注跳转需要的「元素 → 页面」结构，以及页面名 → 页面（原型内同名文字可点击） */
   let specData = null
   try {
     const node = document.getElementById('spec-data')
@@ -104,9 +104,36 @@ export function runPrototype() {
 
   /** 元素 id → 所属页面 id */
   const elementPage = {}
+  /** 页面名（归一化）→ 页面 id；同名只认第一个 */
+  const pageByName = {}
   const specPages = (specData && specData.prototype && specData.prototype.pages) || []
   for (const page of specPages) {
     for (const element of page.elements || []) elementPage[element.id] = page.id
+    const key = labelKey(page.name || page.id)
+    if (key && !pageByName[key]) pageByName[key] = page.id
+  }
+
+  /** 文字归一化：折叠空白、忽略大小写，用于「菜单项 == 页面名」匹配 */
+  function labelKey(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().toLowerCase()
+  }
+
+  /**
+   * 从点击处向上找第一个整段文字恰好等于页面名的节点（不越过当前页）。
+   * 只做精确匹配：模板里的菜单项「用户管理」命中页面「用户管理」，
+   * 而「系统管理」这类分组标题、正文里偶然出现的词都不会误跳。
+   */
+  function autoPageId(node) {
+    if (!node || !node.closest) return ''
+    const scope = node.closest('.proto-page')
+    if (!scope) return ''
+    let el = node
+    while (el && el !== scope) {
+      const matched = pageByName[labelKey(el.textContent)]
+      if (matched) return matched
+      el = el.parentElement
+    }
+    return ''
   }
 
   /** 叠加层栈：栈底是当前整页，栈上是弹窗 / 抽屉 */
@@ -326,6 +353,13 @@ export function runPrototype() {
       if (value === 'back' || value === 'close') back()
       else if (value.indexOf('page:') === 0) nav(value.slice(5))
       event.preventDefault()
+      return
+    }
+    // 没有显式交互时按名匹配：原型内文字（如左侧菜单项）与页面名一致就跳过去
+    const auto = autoPageId(target)
+    if (auto) {
+      event.preventDefault()
+      nav(auto)
     }
   })
 

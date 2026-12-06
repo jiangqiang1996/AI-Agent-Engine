@@ -130,6 +130,45 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     assert.equal(shell.hasStage, true, '画布舞台应存在')
     assert.equal(shell.hasToolbar, true, '工具栏应存在')
 
+    // 1.5) 「预览导出」：浮层里是与交付页同源的只读页，可交互、可关闭
+    const previewOpened = await browser.evaluate(`
+      (() => {
+        const btn = [...document.querySelectorAll('.topbar-tools button')].find(b => b.textContent.trim() === '预览导出');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()
+    `)
+    assert.equal(previewOpened, true, '工具栏应有「预览导出」按钮')
+    await waitFor(async () => await browser.evaluate(`
+      (() => {
+        const frame = document.querySelector('.preview-frame');
+        return !!(frame && frame.contentDocument && frame.contentDocument.querySelector('.proto-page'));
+      })()
+    `), { timeout: 30000 })
+    const previewState = await browser.evaluate(`
+      (() => {
+        const frame = document.querySelector('.preview-frame');
+        const doc = frame && frame.contentDocument;
+        return {
+          pages: doc ? doc.querySelectorAll('.proto-page').length : 0,
+          tabs: doc ? doc.querySelectorAll('[data-goto]').length : 0,
+        };
+      })()
+    `)
+    assert.ok(previewState.pages >= 1, '预览应渲染出原型页')
+    assert.ok(previewState.tabs >= 1, '预览应带页面页签')
+    const previewClosed = await browser.evaluate(`
+      (() => {
+        const btn = [...document.querySelectorAll('.preview-head button')].find(b => /关闭预览/.test(b.textContent));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()
+    `)
+    assert.equal(previewClosed, true, '预览应可关闭')
+    await waitFor(async () => await browser.evaluate('!document.querySelector(".preview-overlay")'))
+
     // 2) 缩放必须是有效数值（NaN% 回归）
     const zoomText = await browser.evaluate(`
       (() => {
