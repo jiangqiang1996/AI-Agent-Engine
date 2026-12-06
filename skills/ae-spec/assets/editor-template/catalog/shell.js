@@ -59,8 +59,12 @@ export default {
       const active = item.active === true
       const open = item.expanded !== false
       const pad = 16 + depth * 14
+      // 菜单项自带目标页时直接声明跳转：导出页不必依赖热区坐标，点击即达
+      const page = item.page ? String(item.page) : ''
       const row =
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 14px 9px ' + pad + 'px;font-size:13px;' +
+        '<div' + (page ? ' data-goto="' + esc(page) + '"' : '') +
+        ' style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 14px 9px ' + pad + 'px;font-size:13px;' +
+        (page ? 'cursor:pointer;' : '') +
         (active ? 'background:#3b6ef5;color:#fff' : 'color:' + navFg) + '">' +
         '<span style="display:flex;align-items:center;gap:8px;min-width:0">' +
         (depth === 0 ? '<span style="width:14px;height:14px;border-radius:3px;border:1px solid currentColor;opacity:.6"></span>' : '') +

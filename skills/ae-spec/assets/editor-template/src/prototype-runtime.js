@@ -136,6 +136,31 @@ export function runPrototype() {
     return ''
   }
 
+  /** 跟随 data-link 取值 */
+  function followLink(value) {
+    if (value === 'back' || value === 'close') back()
+    else if (value && value.indexOf('page:') === 0) nav(value.slice(5))
+  }
+
+  /**
+   * 热区是按坐标画的，字号 / 行高变化会让它压到别的行上。
+   * 因此热区被点击时先看它下面真正盖着什么：内容自己声明了跳转（data-goto / data-link）就以内容为准。
+   * 只往热区下方看，不越过热区的祖先，避免把外层元素的 link 误当成命中。
+   */
+  function linkBelowPoint(event, overlay) {
+    if (!document.elementsFromPoint) return null
+    for (const el of document.elementsFromPoint(event.clientX, event.clientY)) {
+      // 热区彼此叠放时，下面那层热区也是坐标化的，不算「内容自己的语义」
+      if (el.closest('.hotspot')) continue
+      if (el.contains(overlay)) break
+      const goto = el.closest('[data-goto]')
+      if (goto && !goto.contains(overlay)) return { goto: goto.getAttribute('data-goto') }
+      const link = el.closest('[data-link]')
+      if (link && !link.contains(overlay)) return { link: link.getAttribute('data-link') }
+    }
+    return null
+  }
+
   /** 叠加层栈：栈底是当前整页，栈上是弹窗 / 抽屉 */
   let stack = start ? [start] : []
   /** 整页跳转历史 */
@@ -337,6 +362,19 @@ export function runPrototype() {
       return
     }
     if (target.closest('[data-proto-fs-exit]')) return setFullscreen(false, true)
+    // 热区优先找它下面真正压着的语义跳转；没有才按热区自己的 link 走
+    const hotspot = target.closest('.hotspot')
+    const below = hotspot ? linkBelowPoint(event, hotspot) : null
+    if (below) {
+      event.preventDefault()
+      if (below.goto != null) {
+        setView('proto')
+        nav(below.goto)
+      } else {
+        followLink(below.link)
+      }
+      return
+    }
     const goto = target.closest('[data-goto]')
     if (goto) {
       setView('proto')
@@ -349,9 +387,7 @@ export function runPrototype() {
     if (drillRegion) return drillTo(drillRegion.closest('.map-drill'), drillRegion.getAttribute('data-drill'))
     const linked = target.closest('[data-link]')
     if (linked) {
-      const value = linked.getAttribute('data-link')
-      if (value === 'back' || value === 'close') back()
-      else if (value.indexOf('page:') === 0) nav(value.slice(5))
+      followLink(linked.getAttribute('data-link'))
       event.preventDefault()
       return
     }

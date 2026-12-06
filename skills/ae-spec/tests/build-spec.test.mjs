@@ -305,6 +305,8 @@ test('导出页运行时是真实可编译函数，自动预览不触发真实�
   assert.match(source, /setActiveSection/, '文档目录应跟随滚动高亮')
   assert.match(source, /function autoPageId/, '原型内同名文字应可直接跳转')
   assert.match(source, /pageByName/, '按页面名索引跳转目标')
+  assert.match(source, /function linkBelowPoint/, '热区被点击时应先看它下面真正盖着的语义目标')
+  assert.match(source, /elementsFromPoint/, '用命中测试判断热区下方的元素')
 })
 
 test('jsonForScript 转义 < 与行分隔符', () => {

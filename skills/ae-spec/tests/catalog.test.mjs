@@ -107,6 +107,22 @@ test('统计卡片组：末行不足时居中排布，不贴左留空', async ()
   assert.ok(html.includes('flex:0 0 calc((100% - 48px) / 5)'), '每张卡片应占固定的五分之一宽度')
 })
 
+test('后台外壳：菜单项带 page 时输出 data-goto，没有目标页则不输出', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-goto') })
+  const shell = catalog.entries.get('screen-shell')
+  const html = shell.render({
+    brand: '后台',
+    menus: [
+      { label: '用户管理', page: 'page-user' },
+      { label: '系统管理', children: [{ label: '角色管理', page: 'page-role' }] },
+      { label: '无目标' },
+    ],
+  }, { width: 1440, height: 900, theme: 'light' })
+  assert.match(html, /data-goto="page-user"/)
+  assert.match(html, /data-goto="page-role"/)
+  assert.equal((html.match(/data-goto=/g) || []).length, 2, '只有带 page 的菜单项才声明跳转')
+})
+
 test('每个目录条目都有完整的元数据与可用的 propSchema', async () => {
   const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog') })
   assert.deepEqual(catalog.errors, [])

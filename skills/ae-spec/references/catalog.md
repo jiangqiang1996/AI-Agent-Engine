@@ -114,3 +114,7 @@ export default {
 
 编辑项目里，画布直接渲染 `render()` 返回的真实 HTML / SVG；返回 HTML 的条目同样是真实 DOM，
 其 `data-prop` 文字可双击就地编辑。静态导出按同一份 `render()` 结果预渲染，二者一致。
+
+组件可以在渲染结果里声明站内跳转：`data-goto="<页面 id>"` 表示点击直达该页，
+`data-link="page:<id>"` / `"back"` / `"close"` 表示显式交互。导出运行时优先采用这些语义，
+叠在上面的热区坐标只作兜底。

@@ -128,6 +128,61 @@ test('E2E：原型内与页面名一致的文字可直接点击跳转，显式�
   assert.equal(await activePage(), 'users', '显式跳转应优先于按名匹配')
 })
 
+test('E2E：热区错位时以热区下真正的菜单语义为准，普通热区仍生效', { skip: SKIP }, async (t) => {
+  const { browser } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const home = model.defaultPage({ id: 'home', name: '后台首页' })
+    const users = model.defaultPage({ id: 'users', name: '用户管理' })
+    const roles = model.defaultPage({ id: 'roles', name: '角色管理' })
+    home.elements.push(
+      el('screen-shell', 0, 0, {
+        brand: '后台',
+        menus: [
+          { label: '用户管理', page: 'users' },
+          { label: '角色管理', page: 'roles' },
+        ],
+      }, null, 'shell', {
+        // 盖住整个菜单、却指向「用户管理」：模拟按坐标摆放的热区随字号 / 行高错位
+        hotspots: [{ id: 'hs-drift', label: '错位热区', x: 0, y: 0, w: 200, h: 500, link: { type: 'page', pageId: 'users' } }],
+      }),
+    )
+    users.elements.push(el('comp-title', 20, 20, { text: '用户管理页' }, null, 'users-title'))
+    roles.elements.push(el('comp-title', 20, 20, { text: '角色管理页' }, null, 'roles-title'))
+    return {
+      meta: { title: 'E2E 热区错位', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [],
+      prototype: { startPageId: 'home', pages: [home, users, roles] },
+      annotations: [],
+    }
+  })
+
+  const activePage = () => browser.evaluate(
+    '(document.querySelector(".proto-page.active") || {}).getAttribute ? document.querySelector(".proto-page.active").getAttribute("data-page") : ""',
+  )
+
+  // 点在「角色管理」菜单行中心：热区压着它但指向用户管理，应以菜单自己的跳转为准
+  const rowPoint = await browser.evaluate(`
+    (() => {
+      const r = document.querySelector('#shell [data-goto="roles"]').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()
+  `)
+  await browser.clickPoint(rowPoint.x, rowPoint.y)
+  assert.equal(await activePage(), 'roles', '热区错位时不应把菜单带去别的页面')
+
+  // 回到起始页，再点热区内没有语义目标的空白处：热区自己的跳转仍要生效
+  await browser.evaluate('document.querySelector("[data-proto-reset]").click()')
+  assert.equal(await activePage(), 'home')
+  const blankPoint = await browser.evaluate(`
+    (() => {
+      const r = document.querySelector('#shell .hotspot').getBoundingClientRect();
+      return { x: r.x + 20, y: r.y + r.height * 0.8 };
+    })()
+  `)
+  await browser.clickPoint(blankPoint.x, blankPoint.y)
+  assert.equal(await activePage(), 'users', '没有语义目标的普通热区应保持原有跳转')
+})
+
 test('E2E：弹窗、抽屉的打开与关闭', { skip: SKIP }, async (t) => {
   const { browser } = await openApp(t, async () => {
     const { model, el } = await catalogFor()

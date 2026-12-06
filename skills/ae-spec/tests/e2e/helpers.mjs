@@ -152,6 +152,12 @@ export async function launchBrowser({ executablePath, port } = {}) {
 
   const session = await connect(pageTarget.webSocketDebuggerUrl)
 
+  async function clickPoint(x, y) {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await session.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    }
+  }
+
   return {
     async goto(url, waitMs = 300) {
       await session.send('Page.enable')
@@ -183,15 +189,11 @@ export async function launchBrowser({ executablePath, port } = {}) {
         })()
       `)
       if (!box) throw new Error(`找不到元素：${selector}`)
-      for (const type of ['mousePressed', 'mouseReleased']) {
-        await session.send('Input.dispatchMouseEvent', {
-          type,
-          x: box.x,
-          y: box.y,
-          button: 'left',
-          clickCount: 1,
-        })
-      }
+      await clickPoint(box.x, box.y)
+    },
+    /** 在视口坐标处派发一次真实鼠标点击 */
+    async clickPoint(x, y) {
+      await clickPoint(x, y)
     },
     async close() {
       session.close()
