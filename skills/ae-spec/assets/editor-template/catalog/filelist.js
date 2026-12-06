@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 文件 / 图片上传网格：真实表单里的附件区，支持进度与失败态。
@@ -39,7 +39,7 @@ export default {
       const icon = state === 'error' ? '⚠' : state === 'uploading' ? '⏳' : '📄'
       const tone = state === 'error' ? '#dc2626' : state === 'uploading' ? '#3b6ef5' : '#0aa46b'
       const progress = Math.max(0, Math.min(100, num(file && file.progress, 0)))
-      return '<div style="display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:6px;border:1px solid ' + line + '">' +
+      return '<div data-card style="display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:6px;border:1px solid ' + line + '">' +
         '<span style="font-size:13px">' + icon + '</span>' +
         '<div style="flex:1;min-width:0">' +
         '<div style="font-size:12px;color:' + ink + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + field('files.' + index + '.name', file && file.name) + '</div>' +
@@ -47,8 +47,8 @@ export default {
           ? '<div style="margin-top:3px;height:4px;border-radius:2px;background:' + (dark ? 'rgba(120,160,220,.2)' : '#eef1f6') + '"><div style="width:' + progress + '%;height:100%;border-radius:2px;background:' + tone + '"></div></div>'
           : '<div style="font-size:11px;color:' + muted + ';margin-top:1px">' + esc(file && file.size || '') + (file && file.note ? ' · ' + esc(file.note) : '') + '</div>') +
         '</div>' +
-        '<span style="font-size:11px;color:' + tone + '">' + (state === 'error' ? '重试' : state === 'uploading' ? progress + '%' : '✓') + '</span>' +
-        '<span style="font-size:12px;color:' + muted + '">✕</span>' +
+        '<span ' + ctrl('button', state === 'error' ? '重试' : state === 'uploading' ? '上传中' : '完成', { act: 'local' }) + ' style="font-size:11px;cursor:pointer;color:' + tone + '">' + (state === 'error' ? '重试' : state === 'uploading' ? progress + '%' : '✓') + '</span>' +
+        '<span ' + ctrl('button', '移除 ' + (file && file.name || ''), { act: 'hide' }) + ' style="font-size:12px;cursor:pointer;color:' + muted + '">✕</span>' +
         '</div>'
     }).join('')
 
@@ -58,7 +58,7 @@ export default {
 
     return box(
       '<div style="width:100%;height:100%;display:flex;flex-direction:column;gap:6px;overflow:auto">' + rows + empty +
-      (props.showAdd === false ? '' : '<div style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;border:1px dashed ' + (dark ? 'rgba(120,160,220,.4)' : '#b6c0d1') + ';border-radius:6px;font-size:12px;color:' + (dark ? '#7dd3fc' : '#3b6ef5') + '">＋ ' + field('addText', props.addText || '上传文件') + '</div>') +
+      (props.showAdd === false ? '' : '<div ' + ctrl('button', props.addText || '上传文件', { act: 'local' }) + ' style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;border:1px dashed ' + (dark ? 'rgba(120,160,220,.4)' : '#b6c0d1') + ';border-radius:6px;cursor:pointer;font-size:12px;color:' + (dark ? '#7dd3fc' : '#3b6ef5') + '">＋ ' + field('addText', props.addText || '上传文件') + '</div>') +
       '</div>',
       {},
     )

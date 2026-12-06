@@ -18,6 +18,7 @@ import { collectMarkdownImages, mapMarkdownImages } from '../src/markdown.js'
 import { detectVisualTerms } from '../src/document.js'
 import { PAGE_BACKGROUNDS, PAGE_PRESETS, pageBackground, pageTheme } from '../src/constants.js'
 import { applyTextStyles, escapeHtml, textStyleCss } from '../src/render.js'
+import { matchPageName, normalizeLabel, wireControls } from '../src/interaction.js'
 import { BUILTIN_CATALOG_DIR } from './locate.mjs'
 import { isInside, makeId } from './paths.mjs'
 
@@ -35,6 +36,9 @@ export {
   pageTheme,
   applyTextStyles,
   textStyleCss,
+  matchPageName,
+  normalizeLabel,
+  wireControls,
 }
 
 /** 规范化页面呈现方式；非法值回退整页 */
@@ -377,7 +381,9 @@ export function checkRender(spec, catalog) {
   let entries = catalog
   if (Array.isArray(entries)) entries = new Map(entries.map((item) => [item.id, item]))
   const problems = []
+  const interactions = []
   const pages = prototypePages(spec)
+  const pageIndex = pages.map((page) => ({ id: page.id, name: page.name || page.id }))
   const pageIds = new Set(pages.map((page) => page.id))
   let elements = 0
   for (const page of pages) {
@@ -411,6 +417,22 @@ export function checkRender(spec, catalog) {
           problems.push({ pageId: page.id, elementId: el.id, kind: 'image-empty', detail: el.alt || '' })
         }
       }
+      // 控件接线：菜单 / 按钮 / 页签是否有可执行目标（页面名、热区、通用动作或本地切换）
+      const wired = wireControls(rendered, pageIndex, {
+        overlay: normalizePresent(page.present) !== 'page',
+        hotspots: el.hotspots,
+        elementLink: elementLinkValue(el),
+      })
+      rendered = wired.html
+      for (const control of wired.controls) {
+        if (control.wired) continue
+        interactions.push({
+          pageId: page.id,
+          elementId: el.id,
+          kind: 'control-without-target',
+          detail: `「${control.label || control.kind}」(${control.kind}) 没有跳转目标，点击只会提示`,
+        })
+      }
       const x = Number(el.x) || 0
       const y = Number(el.y) || 0
       const w = Number(el.w) || 0
@@ -443,7 +465,7 @@ export function checkRender(spec, catalog) {
     }
     problems.push(...overlapProblems(page.id, boxes, pageW, pageH))
   }
-  return { pages: pages.length, elements, problems }
+  return { pages: pages.length, elements, problems, interactions }
 }
 
 /** 渲染结果里的可见文字（去标签与实体），用于判断元素是否承载文字 */

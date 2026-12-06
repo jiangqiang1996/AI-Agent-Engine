@@ -211,11 +211,43 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 （`data-goto` / `data-link`，如后台外壳菜单项），以内容为准，避免坐标随字号漂移后跳错页。
 `checkRender` 会拦截越界热区与悬空跳转目标。
 
+### 组件内控件（data-ctrl）
+
+组件渲染结果里的菜单项、按钮、页签、分页、树节点、折叠头、下拉选项等可交互子部件，
+统一带语义标记（由目录的 `ctrl()` 辅助函数生成）：
+
+```html
+<div data-ctrl="menu" data-label="用户管理" data-act="toggle" data-toggle="group"
+     data-toggle-group="menu" data-active="true">…</div>
+```
+
+| 属性 | 说明 |
+|---|---|
+| `data-ctrl` | 控件类型：`menu` / `tab` / `button` / `link` / `tree` / `accordion` / `pager` / `dot` / `camera` … |
+| `data-label` | 控件文字（不受图标影响），用于页面名匹配与提示文案 |
+| `data-act` | `nav`（默认，需要目标）/ `toggle`（本地切换）/ `local`（仅反馈）/ `step` / `hide` / `fullscreen` |
+| `data-toggle` | `group`（同组互斥）或 `open`（展开 / 收起） |
+| `data-toggle-group` / `data-panel` | 互斥分组名 / 受控面板 id（面板用 `data-ctrl-panel` 标记） |
+| `data-goto` / `data-link` | 显式目标（通常来自组件的 `page` / `link` 属性） |
+
+接线发生在构建期（编辑器预览与 `npm run build` 同一条链），优先级：
+**显式 `data-goto` / `data-link` > 元素自身 `link` > 同名热区的 `link` > 页面名 > 通用动作**。
+
+- 页面名匹配忽略空白 / 大小写 / 末尾「页」与括号说明；「用户管理」可命中「用户管理页」，
+  「新增」同时命中「新增用户」「新增角色」时视为歧义，不跳。
+- 通用动作：`返回 / 关闭 / 取消 / 确定 / 保存` 等按上下文映射为返回或关闭；
+  搜索 / 重置 / 刷新等做本地反馈；弹层里的确定 / 取消默认关闭弹层。
+- 导出运行时给每个控件补 `role="button"`、`tabindex`、悬停与键盘（Enter / 空格）响应；
+  页签 / 菜单 / 分页互斥时交换选中态样式，折叠与下拉切换受控面板，步进器增减数值。
+- 没有任何目标的控件点击后显示「「X」还没有配置跳转」提示；`npm run check` 会把这类控件
+  列为**交互提醒**（不阻断），补齐页面或 `link` 后消失。
+
 ## 检查（checkRender + checkConsistency）
 
 `checkRender` 对全部原型页面逐元素检查：目录元素可渲染且非空、无未知 `catalogId`、图片有 src、
 元素与热区未越出页面分辨率、`link.pageId` 指向的页面存在（`dangling-link`）、
 同页文字元素互不重叠（`element-overlap`，框架 / 无文字装饰 / 同组叠放除外）。
+它同时返回**交互提醒**（`control-without-target`）：控件已能点击、但既没有跳转目标也没有本地切换时提示补齐，不阻断构建。
 
 `checkConsistency` 检查文档 / 原型 / 批注之间的关系：
 

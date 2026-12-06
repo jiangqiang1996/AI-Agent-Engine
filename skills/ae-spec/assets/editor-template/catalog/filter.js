@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 搜索筛选栏：真实后台列表页的第一屏。
@@ -91,9 +91,9 @@ export default {
       .join('')
 
     const buttons = [
-      props.searchText === '' ? '' : '<span style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;background:#3b6ef5;color:#fff;font-size:12px">' + field('searchText', props.searchText || '搜索') + '</span>',
-      props.resetText === '' ? '' : '<span style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px;background:' + (dark ? 'rgba(10,24,42,.6)' : '#fff') + '">' + field('resetText', props.resetText || '重置') + '</span>',
-      props.expandText ? '<span style="height:32px;display:inline-flex;align-items:center;padding:0 12px;color:#3b6ef5;font-size:12px">' + field('expandText', props.expandText) + '</span>' : '',
+      props.searchText === '' ? '' : '<span ' + ctrl('button', props.searchText || '搜索', { act: 'local' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;cursor:pointer;background:#3b6ef5;color:#fff;font-size:12px">' + field('searchText', props.searchText || '搜索') + '</span>',
+      props.resetText === '' ? '' : '<span ' + ctrl('button', props.resetText || '重置', { act: 'local' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;cursor:pointer;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px;background:' + (dark ? 'rgba(10,24,42,.6)' : '#fff') + '">' + field('resetText', props.resetText || '重置') + '</span>',
+      props.expandText ? '<span ' + ctrl('button', props.expandText, { act: 'local' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 12px;cursor:pointer;color:#3b6ef5;font-size:12px">' + field('expandText', props.expandText) + '</span>' : '',
     ].join('')
 
     const layoutW = 100 / columns

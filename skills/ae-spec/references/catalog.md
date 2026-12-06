@@ -72,10 +72,36 @@ export default {
 
 ## 内置辅助
 
-`assets/editor-template/catalog/_helpers.js` 是预制条目的公共工具箱（`esc/fmt/box/field/chartFrame/yGrid/legend/scale/niceMax/arcSector/svgRoot` 等），
+`assets/editor-template/catalog/_helpers.js` 是预制条目的公共工具箱（`esc/fmt/box/field/ctrl/chartFrame/yGrid/legend/scale/niceMax/arcSector/svgRoot` 等），
 被同目录模块 `import { … } from './_helpers.js'`。它本身不是条目。
 
 > 本期模块可选：把 `<工作区>/.editor/catalog/_helpers.js` 复制一份到 `<工作区>/catalog/` 后即可复用；或写自包含模块（不 import 任何东西）。
+
+### 控件标记（菜单 / 按钮）
+
+组件里的可交互子部件用 `ctrl(kind, label, options)` 生成属性，拼到自己的标签上：
+
+```js
+import { ctrl } from './_helpers.js'
+
+// 普通按钮：有 page 就显式跳转，否则由构建期按页面名 / 通用动作接线
+'<span ' + ctrl('button', '新增', { act: 'nav', page: 'page-user-add' }) + ' style="cursor:pointer">新增</span>'
+
+// 页签：本地互斥切换，不需要目标页
+'<div ' + ctrl('tab', '基本信息', { act: 'toggle', toggle: 'group', group: 'tabs', active: true }) + '>基本信息</div>'
+
+// 折叠头：点击展开 / 收起 data-ctrl-panel 标记的面板
+'<div ' + ctrl('accordion', '更多设置', { act: 'toggle', toggle: 'open', panel: 'more', open: true }) + '>更多设置</div>'
+'<div data-ctrl-panel="more">…</div>'
+```
+
+- 每个 `data-ctrl` 必须带 `data-label`；可点击（`cursor:pointer`）的元素必须声明 `data-ctrl`。
+- 没有声明、却带内联手型 / `button` 标签 / `role="button"` 的节点会被构建期自动纳入兜底（`data-ctrl="auto"`），
+  点击时至少给出提示，检查里列为待接线提醒；正式组件仍应显式 `ctrl()` 并配目标。
+- `act: 'nav'` 的控件在构建期按「显式 > 元素 link > 同名热区 > 页面名 > 通用动作」接线，
+  仍未命中的会在 `npm run check` 里列为交互提醒。
+- `act: 'toggle'` 的控件由导出运行时处理互斥、展开、下拉、分页与步进，无需目标页。
+- 控件契约与运行时行为见 `references/spec-model.md` 的「组件内控件（data-ctrl）」。
 
 ## 新增一个图表/组件（最小示例）
 

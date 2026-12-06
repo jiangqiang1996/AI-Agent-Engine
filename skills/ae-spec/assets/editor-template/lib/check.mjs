@@ -55,6 +55,9 @@ export async function runCheck(opts = {}) {
   for (const problem of render.problems) {
     warnings.push(`渲染自检 [${problem.kind}] 页面 ${problem.pageId} 元素 ${problem.elementId}：${problem.detail}`)
   }
+  for (const item of render.interactions || []) {
+    warnings.push(`交互提醒 [${item.kind}] 页面 ${item.pageId} 元素 ${item.elementId}：${item.detail}`)
+  }
 
   const consistency = checkConsistency(spec)
   for (const problem of consistency.problems) {

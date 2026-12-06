@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 视频监控墙：大屏正中的实时视频占位。
@@ -53,7 +53,7 @@ export default {
       const cam = cameras[i] && typeof cameras[i] === 'object' ? cameras[i] : {}
       const online = cam.status !== 'offline'
       cells.push(
-        '<div data-camera="' + i + '" style="position:relative;overflow:hidden;border-radius:6px;border:1px solid ' + (dark ? 'rgba(120,160,220,.28)' : '#d7dee9') + ';background:' + (dark ? 'linear-gradient(160deg,#0b2338,#071626)' : '#f2f5fa') + '">' +
+        '<div data-camera="' + i + '" ' + ctrl('camera', cam.name || '画面 ' + (i + 1), { act: 'nav' }) + ' style="position:relative;cursor:pointer;overflow:hidden;border-radius:6px;border:1px solid ' + (dark ? 'rgba(120,160,220,.28)' : '#d7dee9') + ';background:' + (dark ? 'linear-gradient(160deg,#0b2338,#071626)' : '#f2f5fa') + '">' +
         /* 扫描线 */
         '<div style="position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(88,200,255,.06) 0 1px,transparent 1px 4px)"></div>' +
         (online

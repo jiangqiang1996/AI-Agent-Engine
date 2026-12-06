@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box, colorsOf } from './_helpers.js'
+import { esc, num, fmt, field, box, colorsOf, ctrl } from './_helpers.js'
 
 export default {
   id: "comp-breadcrumb",
@@ -23,7 +23,7 @@ export default {
   render: function (props, ctx) {
     const c = colorsOf(ctx)
     const items = Array.isArray(props.items) ? props.items : []
-    return box('<div style="width:100%;height:100%;display:flex;align-items:center;gap:6px">' + items.map((it, i) => '<span style="font-size:12px;color:' + (i === items.length - 1 ? c.ink : c.muted) + '">' + field('items.' + i, it) + '</span>').join('<span style="color:' + c.faint + '">/</span>') + '</div>', {})
+    return box('<div style="width:100%;height:100%;display:flex;align-items:center;gap:6px">' + items.map((it, i) => '<span ' + ctrl('link', it, i === items.length - 1 ? { act: 'local' } : { act: 'nav' }) + ' style="font-size:12px;cursor:pointer;color:' + (i === items.length - 1 ? c.ink : c.muted) + '">' + field('items.' + i, it) + '</span>').join('<span style="color:' + c.faint + '">/</span>') + '</div>', {})
   },
 
 }

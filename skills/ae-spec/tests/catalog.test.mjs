@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { loadCatalog } from '../assets/editor-template/lib/model.mjs'
+import { loadCatalog, wireControls } from '../assets/editor-template/lib/model.mjs'
 
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CATALOG_DIR = join(SKILL_DIR, 'assets', 'editor-template', 'catalog')
@@ -121,6 +121,61 @@ test('后台外壳：菜单项带 page 时输出 data-goto，没有目标页则�
   assert.match(html, /data-goto="page-user"/)
   assert.match(html, /data-goto="page-role"/)
   assert.equal((html.match(/data-goto=/g) || []).length, 2, '只有带 page 的菜单项才声明跳转')
+})
+
+test('菜单 / 按钮组件都声明 data-ctrl：可点击处无遗漏，控件都有标签', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-ctrl') })
+  const TAG_RE = /<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)>/g
+  // 这些组件必须至少包含这么多控件；数字是回归下限，不是上限
+  const expected = {
+    'screen-shell': 10,
+    'comp-sidenav': 4,
+    'comp-topbar': 3,
+    'comp-breadcrumb': 2,
+    'comp-tabs': 3,
+    'comp-toolbar': 5,
+    'comp-pagination': 5,
+    'comp-tree': 6,
+    'comp-accordion': 2,
+    'comp-carousel': 3,
+    'comp-form': 2,
+    'comp-filter': 2,
+    'comp-list': 2,
+    'screen-crud': 15,
+    'comp-filelist': 9,
+    'comp-upload': 1,
+    'comp-button': 1,
+    'comp-player': 2,
+    'comp-audio': 1,
+    'comp-videowall': 4,
+    'comp-stepper': 2,
+    'comp-alert': 1,
+    'comp-select': 4,
+    'chart-map': 1,
+  }
+
+  for (const entry of catalog.entries.values()) {
+    const html = entry.render(JSON.parse(JSON.stringify(entry.defaultProps || {})), {
+      width: entry.size.w,
+      height: entry.size.h,
+      theme: 'light',
+    })
+    const tags = [...html.matchAll(TAG_RE)].map((match) => match[0])
+    for (const tag of tags) {
+      if (/cursor:pointer/.test(tag)) {
+        assert.match(tag, /data-ctrl=/, `${entry.id} 有可点击元素未声明 data-ctrl：${tag.slice(0, 140)}`)
+      }
+      if (/data-ctrl=/.test(tag)) {
+        assert.match(tag, /data-label=/, `${entry.id} 的控件缺少 data-label：${tag.slice(0, 140)}`)
+      }
+      if (/data-(?:goto|link)=/.test(tag)) {
+        assert.match(tag, /data-ctrl=/, `${entry.id} 的跳转元素缺少 data-ctrl：${tag.slice(0, 140)}`)
+      }
+    }
+    const { controls } = wireControls(html, [])
+    const floor = expected[entry.id]
+    if (floor) assert.ok(controls.length >= floor, `${entry.id} 只渲染出 ${controls.length} 个控件，少于期望的 ${floor}`)
+  }
 })
 
 test('每个目录条目都有完整的元数据与可用的 propSchema', async () => {

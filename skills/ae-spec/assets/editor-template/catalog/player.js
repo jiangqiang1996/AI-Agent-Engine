@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 视频播放器占位：画面 + 进度条 + 播放控制。
@@ -41,7 +41,7 @@ export default {
     const controls = props.showControls === false
       ? ''
       : '<div style="position:absolute;left:0;right:0;bottom:0;padding:8px 10px;display:flex;align-items:center;gap:8px;background:linear-gradient(0deg,rgba(2,8,18,.78),transparent)">' +
-        '<span style="width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:' + accent + ';color:#fff">' +
+        '<span ' + ctrl('player', '播放', { act: 'local' }) + ' style="width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:' + accent + ';color:#fff">' +
         '<svg viewBox="0 0 24 24" width="10" height="10"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>' +
         '<div style="flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.28);overflow:hidden">' +
         '<div style="width:' + progress + '%;height:100%;background:' + accent + '"></div></div>' +
@@ -53,7 +53,7 @@ export default {
       '<div style="position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:' + (dark ? 'linear-gradient(160deg,#0b2338,#071626)' : 'linear-gradient(160deg,#eef3fb,#dfe7f3)') + '">' +
       '<div style="position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(88,200,255,.05) 0 1px,transparent 1px 4px)"></div>' +
       '<div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;color:' + (dark ? '#9fc4ee' : '#64748b') + '">' +
-      '<span style="width:46px;height:46px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:2px solid currentColor;opacity:.85">' +
+      '<span ' + ctrl('player', '播放', { act: 'local' }) + ' style="width:46px;height:46px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:2px solid currentColor;opacity:.85">' +
       '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>' +
       '<span style="font-size:11px">' + field('poster', props.poster) + '</span>' +
       '</div>' + controls +

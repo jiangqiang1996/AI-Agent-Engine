@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box, colorsOf } from './_helpers.js'
+import { esc, num, fmt, field, box, colorsOf, ctrl } from './_helpers.js'
 
 export default {
   id: "comp-pagination",
@@ -34,7 +34,7 @@ export default {
     let btns = ''
     for (let i = 1; i <= Math.min(pages, 5); i += 1) {
       const active = i === num(props.page, 1)
-      btns += '<span style="padding:3px 9px;border:1px solid ' + (active ? '#3b6ef5' : c.border) + ';border-radius:6px;font-size:12px;' + (active ? 'background:#3b6ef5;color:#fff' : 'color:' + c.body) + '">' + i + '</span>'
+      btns += '<span ' + ctrl('pager', String(i), { act: 'toggle', toggle: 'group', group: 'pager', active }) + ' style="padding:3px 9px;cursor:pointer;border:1px solid ' + (active ? '#3b6ef5' : c.border) + ';border-radius:6px;font-size:12px;' + (active ? 'background:#3b6ef5;color:#fff' : 'color:' + c.body) + '">' + i + '</span>'
     }
     return box('<div style="width:100%;height:100%;display:flex;align-items:center;gap:4px">' + btns + '<span style="font-size:12px;color:' + c.faint + ';margin-left:6px">共 ' + pages + ' 页</span></div>', {})
   },

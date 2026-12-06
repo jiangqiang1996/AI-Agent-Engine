@@ -61,6 +61,7 @@ test('Vue 编辑项目模板齐全，且不残留 React 痕迹', () => {
     'src/document.js',
     'src/markdown.js',
     'src/prototype-runtime.js',
+    'src/interaction.js',
     'src/styles.css',
     'src/components/CanvasElement.vue',
     'src/components/CanvasStage.vue',

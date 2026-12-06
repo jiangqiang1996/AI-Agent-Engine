@@ -594,6 +594,78 @@ test('E2E：移动端分辨率按比例适配且不横向溢出', { skip: SKIP }
   assert.ok(fit.scrollW <= fit.viewportW + 2, '不应出现横向滚动溢出')
 })
 
+test('E2E：页签 / 折叠 / 下拉这些菜单按钮都能本地操作', { skip: SKIP }, async (t) => {
+  const { browser } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const page = model.defaultPage({ id: 'ui', name: '控件页', width: 900, height: 700 })
+    page.elements.push(
+      el('comp-tabs', 20, 20, { items: ['标签一', '标签二', '标签三'], active: 0 }, null, 'tabs'),
+      el('comp-accordion', 20, 80, { items: [{ title: '面板一', body: '内容一' }, { title: '面板二', body: '内容二' }] }, null, 'acc'),
+      el('comp-select', 20, 280, { label: '选择', value: '选项一', options: ['选项一', '选项二', '选项三'] }, null, 'sel'),
+    )
+    return {
+      meta: { title: 'E2E 控件', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [],
+      prototype: { startPageId: 'ui', pages: [page] },
+      annotations: [],
+    }
+  })
+
+  // 页签：点击第二项后互斥状态转移
+  const activeTabs = () => browser.evaluate(`[...document.querySelectorAll('#tabs [data-ctrl="tab"]')].map((node) => node.getAttribute('data-active'))`)
+  assert.deepEqual(await activeTabs(), ['true', null, null])
+  await browser.clickAt('#tabs [data-ctrl="tab"]:nth-child(2)')
+  assert.deepEqual(await activeTabs(), [null, 'true', null], '页签应互斥切换')
+  const tabStyles = await browser.evaluate(`[...document.querySelectorAll('#tabs [data-ctrl="tab"]')].map((node) => node.getAttribute('style'))`)
+  assert.ok(tabStyles[1].includes('border-bottom:2px solid'), '选中态样式应转移到被点的页签')
+  assert.ok(!tabStyles[0].includes('border-bottom:2px solid'), '旧页签应恢复未选中样式')
+
+  // 折叠：点标题收起内容，再点展开
+  const bodyHidden = () => browser.evaluate(`document.querySelector('#acc [data-ctrl-panel="acc-0"]').hidden`)
+  assert.equal(await bodyHidden(), false)
+  await browser.clickAt('#acc [data-ctrl="accordion"]')
+  assert.equal(await bodyHidden(), true, '点标题应收起面板')
+  await browser.clickAt('#acc [data-ctrl="accordion"]')
+  assert.equal(await bodyHidden(), false, '再点应展开')
+
+  // 下拉：点触发器展开，点选项写回值并收起
+  const panelHidden = () => browser.evaluate(`document.querySelector('#sel [data-ctrl-panel="select-options"]').hidden`)
+  assert.equal(await panelHidden(), true)
+  await browser.clickAt('#sel [data-ctrl="button"]')
+  assert.equal(await panelHidden(), false, '点下拉应展开选项')
+  await browser.clickAt('#sel [data-option-value="选项二"]')
+  assert.equal(await browser.evaluate(`document.querySelector('#sel [data-select-value]').textContent`), '选项二')
+  assert.equal(await panelHidden(), true, '选中后应收起')
+})
+
+test('E2E：工具条按钮按页面名跳转，未配置目标的按钮给出可见提示', { skip: SKIP }, async (t) => {
+  const { browser } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const home = model.defaultPage({ id: 'home', name: '首页' })
+    const users = model.defaultPage({ id: 'users', name: '用户管理' })
+    home.elements.push(
+      el('comp-toolbar', 20, 20, { items: [{ text: '用户管理', tone: 'primary' }, { text: '孤零零按钮' }] }, null, 'bar'),
+    )
+    users.elements.push(el('comp-title', 20, 20, { text: '用户管理页' }, null, 'u-title'))
+    return {
+      meta: { title: 'E2E 工具条', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [],
+      prototype: { startPageId: 'home', pages: [home, users] },
+      annotations: [],
+    }
+  })
+
+  // 未配置目标的按钮：提示出现，页面不发生跳转
+  await browser.clickAt('#bar [data-label="孤零零按钮"]')
+  const hint = await browser.evaluate(`(() => { const node = document.querySelector('.ctrl-hint'); return node ? node.textContent : '' })()`)
+  assert.ok(hint.includes('孤零零按钮'), `应提示未配置跳转，实际：${hint}`)
+  assert.equal(await browser.evaluate('(document.querySelector(".proto-page.active") || {}).getAttribute && document.querySelector(".proto-page.active").getAttribute("data-page")'), 'home')
+
+  // 与页面名一致的按钮：跳到对应页面
+  await browser.clickAt('#bar [data-label="用户管理"]')
+  assert.equal(await browser.evaluate('document.querySelector(".proto-page.active").getAttribute("data-page")'), 'users')
+})
+
 test('E2E：页面无外部网络请求（离线可用）', { skip: SKIP }, async (t) => {
   const { browser } = await openApp(t, async () => {
     const { model, el } = await catalogFor()

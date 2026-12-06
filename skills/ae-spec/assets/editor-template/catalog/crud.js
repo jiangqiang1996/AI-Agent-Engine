@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 列表页骨架：左侧树 + 右侧「筛选栏 + 工具条 + 表格 + 分页」。
@@ -82,17 +82,27 @@ export default {
     const showTree = props.showTree !== false
 
     /* 左侧树 */
-    const renderNodes = (nodes, depth) => (Array.isArray(nodes) ? nodes : []).map((node) => {
+    const renderNodes = (nodes, depth, trail) => (Array.isArray(nodes) ? nodes : []).map((node, index) => {
       if (!node || typeof node !== 'object') return ''
       const children = Array.isArray(node.children) ? node.children : []
       const open = node.expanded === true
       const active = props.treeActive && String(node.label) === String(props.treeActive)
+      const path = trail ? trail + '-' + index : String(index)
+      const panelId = 'crud-tree-' + path
+      const caret = children.length
+        ? '<span style="width:12px;font-size:9px;color:' + muted + '"><span data-caret>' + (open ? '▼' : '▶') + '</span></span>'
+        : '<span style="width:12px"></span>'
       const row =
-        '<div style="display:flex;align-items:center;gap:2px;padding:4px 6px 4px ' + (6 + depth * 14) + 'px;border-radius:5px;font-size:' + (13 - Math.min(2, depth)) + 'px;' +
+        '<div ' + (children.length
+          ? ctrl('tree', node.label, { act: 'toggle', toggle: 'open', panel: panelId, open })
+          : ctrl('tree', node.label, { act: 'toggle', toggle: 'group', group: 'crud-tree', active })) +
+        ' style="display:flex;align-items:center;gap:2px;cursor:pointer;padding:4px 6px 4px ' + (6 + depth * 14) + 'px;border-radius:5px;font-size:' + (13 - Math.min(2, depth)) + 'px;' +
         (active ? 'background:' + (dark ? 'rgba(88,200,255,.18)' : '#e4ebfd') + ';color:' + (dark ? '#bfe3ff' : '#3b6ef5') + ';font-weight:600' : 'color:' + (dark ? '#cbd5e1' : '#4b5563')) + '">' +
-        '<span style="width:12px;font-size:9px;color:' + muted + '">' + (children.length ? (open ? '▼' : '▶') : '') + '</span>' +
-        esc(node.label || '') + '</div>'
-      return row + (children.length && open ? renderNodes(children, depth + 1) : '')
+        caret + esc(node.label || '') + '</div>'
+      const childHtml = children.length
+        ? '<div data-ctrl-panel="' + panelId + '"' + (open ? '' : ' hidden') + '>' + renderNodes(children, depth + 1, path) + '</div>'
+        : ''
+      return row + childHtml
     }).join('')
 
     const tree = showTree
@@ -118,15 +128,15 @@ export default {
     const filterBar =
       '<div style="display:grid;grid-template-columns:repeat(' + Math.max(2, Math.min(4, filters.length)) + ',minmax(0,1fr));gap:12px;padding:12px 14px;border-bottom:1px solid ' + line + '">' + filterCells +
       '<div style="grid-column:1/-1;display:flex;gap:8px">' +
-      '<span style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;background:#3b6ef5;color:#fff;font-size:12px">搜索</span>' +
-      '<span style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px">重置</span>' +
+      '<span ' + ctrl('button', '搜索', { act: 'local' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;cursor:pointer;background:#3b6ef5;color:#fff;font-size:12px">搜索</span>' +
+      '<span ' + ctrl('button', '重置', { act: 'local' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;cursor:pointer;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px">重置</span>' +
       '</div></div>'
 
     /* 工具条 */
     const actions = Array.isArray(props.actions) ? props.actions : []
     const actionBar = '<div style="display:flex;gap:8px;padding:10px 14px;flex-wrap:wrap">' + actions.map((item, index) => {
       const primary = item && item.tone === 'primary'
-      return '<span style="height:30px;display:inline-flex;align-items:center;padding:0 13px;border-radius:6px;font-size:12px;' +
+      return '<span ' + ctrl('button', item && item.text, { act: 'nav', page: item && item.page, link: item && item.link }) + ' style="height:30px;display:inline-flex;align-items:center;padding:0 13px;border-radius:6px;cursor:pointer;font-size:12px;' +
         (primary ? 'background:#3b6ef5;color:#fff' : 'border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151')) + '">' +
         field('actions.' + index + '.text', item && item.text) + '</span>'
     }).join('') + '</div>'
@@ -161,7 +171,7 @@ export default {
     const pageCount = Math.max(1, Math.ceil(total / pageSize))
     let pageBtns = ''
     for (let i = 1; i <= Math.min(pageCount, 5); i += 1) {
-      pageBtns += '<span style="min-width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;font-size:12px;' +
+      pageBtns += '<span ' + ctrl('pager', String(i), { act: 'toggle', toggle: 'group', group: 'crud-pager', active: i === page }) + ' style="min-width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;cursor:pointer;font-size:12px;' +
         (i === page ? 'background:#3b6ef5;color:#fff' : 'border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151')) + '">' + i + '</span>'
     }
     const pager = '<div style="display:flex;align-items:center;gap:6px;padding:10px 14px;border-top:1px solid ' + line + '">' + pageBtns +

@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 键值详情 / 描述列表：详情页右侧信息卡、抽屉里的只读信息都用它。
@@ -60,7 +60,7 @@ export default {
         const tone = TONES[item.tone] ? item.tone : 'neutral'
         value = '<span style="display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:' + (dark ? 'rgba(148,163,184,.16)' : TONES[tone][0]) + ';color:' + (dark ? TONES[tone][2] : TONES[tone][1]) + '">' + esc(item.value) + '</span>'
       } else if (item && item.link) {
-        value = '<span style="color:' + (dark ? '#7dd3fc' : '#3b6ef5') + '">' + esc(item.value) + '</span>'
+        value = '<span ' + ctrl('link', item.value, { act: 'nav' }) + ' style="color:' + (dark ? '#7dd3fc' : '#3b6ef5') + ';cursor:pointer">' + esc(item.value) + '</span>'
       } else if (item && item.strong) {
         value = '<strong style="font-size:13px;color:' + ink + '">' + esc(item.value) + '</strong>'
       }

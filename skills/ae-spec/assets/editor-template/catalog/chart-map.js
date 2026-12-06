@@ -1,4 +1,4 @@
-import { esc, fmt, num } from './_helpers.js'
+import { esc, fmt, num, ctrl } from './_helpers.js'
 import { MAP_OPTIONS, alpha, childMapsOf, mapForRegion, resolveMap } from './_geo.js'
 
 /**
@@ -54,7 +54,10 @@ export function mapSvg(map, options) {
       if (link && typeof link === 'object' && link.type) {
         attrs.push(`data-link="${esc(link.type === 'page' && link.pageId ? `page:${link.pageId}` : link.type)}"`)
       }
-      if (canDrill || (link && link.type)) attrs.push('style="cursor:pointer"')
+      if (canDrill || (link && link.type)) {
+        attrs.push(ctrl('map-region', region.name, { act: canDrill ? 'toggle' : 'nav' }))
+        attrs.push('style="cursor:pointer"')
+      }
       const path = `<path d="${region.d}" fill="${fill}" stroke="${stroke}" stroke-width="${fmt(active ? 1.8 : 0.8)}" stroke-opacity="${active ? 1 : 0.7}" ${attrs.join(' ')}><title>${esc(region.name)}${values[region.name] != null ? '：' + esc(values[region.name]) : ''}</title></path>`
       if (!showLabels || !region.name || !region.center) return path
       return path + `<text x="${fmt(region.center[0])}" y="${fmt(region.center[1])}" font-size="${labelSize}" fill="${labelColor}" text-anchor="middle" dominant-baseline="middle" pointer-events="none">${esc(region.name)}</text>`
@@ -96,7 +99,7 @@ export function mapDrillContainer(map, options) {
     `<div class="map-drill-stage" style="width:100%;height:100%">${current}</div>` +
     '<div class="map-drill-bar" style="position:absolute;left:6px;bottom:6px;display:flex;gap:6px;align-items:center;font-size:11px">' +
     `<span class="map-drill-name" style="padding:1px 8px;border-radius:10px;background:${dark ? 'rgba(88,200,255,.18)' : 'rgba(59,110,245,.1)'};color:${dark ? '#bfe3ff' : '#3b6ef5'}">${esc(map.label)}</span>` +
-    `<span class="map-drill-back" data-drill-back="1" style="cursor:pointer;padding:1px 8px;border-radius:10px;border:1px solid ${dark ? 'rgba(120,160,220,.4)' : '#d0d7e6'};color:${dark ? '#cbd5e1' : '#374151'}"${map.parent ? '' : ' hidden'}>← 返回</span>` +
+    `<span class="map-drill-back" data-drill-back="1" ${ctrl('map-back', '返回上级', { act: 'local' })} style="cursor:pointer;padding:1px 8px;border-radius:10px;border:1px solid ${dark ? 'rgba(120,160,220,.4)' : '#d0d7e6'};color:${dark ? '#cbd5e1' : '#374151'}"${map.parent ? '' : ' hidden'}>← 返回</span>` +
     '</div>' + templates + back + '</div>'
 }
 

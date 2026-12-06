@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box, colorsOf } from './_helpers.js'
+import { esc, num, fmt, field, box, colorsOf, ctrl } from './_helpers.js'
 
 export default {
   id: "comp-topbar",
@@ -29,7 +29,7 @@ export default {
   render: function (props, ctx) {
     const c = colorsOf(ctx)
     const items = Array.isArray(props.items) ? props.items : []
-    return box('<div style="width:100%;height:100%;display:flex;align-items:center;gap:18px;padding:0 14px;background:' + (c.dark ? '#0d2135' : '#fff') + ';border-bottom:1px solid ' + c.line + '"><strong style="color:' + c.ink + '">' + field('title', props.title) + '</strong><div style="display:flex;gap:14px">' + items.map((it, i) => '<span style="font-size:13px;color:' + c.muted + '">' + field('items.' + i, it) + '</span>').join('') + '</div></div>', {})
+    return box('<div style="width:100%;height:100%;display:flex;align-items:center;gap:18px;padding:0 14px;background:' + (c.dark ? '#0d2135' : '#fff') + ';border-bottom:1px solid ' + c.line + '"><strong style="color:' + c.ink + '">' + field('title', props.title) + '</strong><div style="display:flex;gap:14px">' + items.map((it, i) => '<span ' + ctrl('menu', it, { act: 'toggle', toggle: 'group', group: 'topbar', active: i === 0 }) + ' style="font-size:13px;color:' + c.muted + ';cursor:pointer">' + field('items.' + i, it) + '</span>').join('') + '</div></div>', {})
   },
 
 }

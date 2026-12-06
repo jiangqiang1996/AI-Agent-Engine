@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 应用外壳：左侧导航 + 顶部栏 + 内容区。
@@ -53,7 +53,7 @@ export default {
     const navBg = dark ? '#0b1e33' : '#001529'
     const navFg = dark ? '#9fc4ee' : '#bfcbd9'
 
-    const renderMenu = (items, depth) => (Array.isArray(items) ? items : []).map((item) => {
+    const renderMenu = (items, depth, trail) => (Array.isArray(items) ? items : []).map((item, index) => {
       if (!item || typeof item !== 'object') return ''
       const children = Array.isArray(item.children) ? item.children : []
       const active = item.active === true
@@ -61,24 +61,32 @@ export default {
       const pad = 16 + depth * 14
       // 菜单项自带目标页时直接声明跳转：导出页不必依赖热区坐标，点击即达
       const page = item.page ? String(item.page) : ''
+      const path = trail ? trail + '-' + index : String(index)
+      const panelId = 'menu-' + path
+      const attrs = children.length && !page
+        ? ctrl('menu', item.label, { act: 'toggle', toggle: 'open', panel: panelId, open })
+        : ctrl('menu', item.label, page ? { act: 'nav', page } : { act: 'toggle', toggle: 'group', group: 'shell-menu', active })
       const row =
-        '<div' + (page ? ' data-goto="' + esc(page) + '"' : '') +
-        ' style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 14px 9px ' + pad + 'px;font-size:13px;' +
-        (page ? 'cursor:pointer;' : '') +
+        '<div ' + attrs +
+        ' style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 14px 9px ' + pad + 'px;font-size:13px;cursor:pointer;' +
         (active ? 'background:#3b6ef5;color:#fff' : 'color:' + navFg) + '">' +
         '<span style="display:flex;align-items:center;gap:8px;min-width:0">' +
         (depth === 0 ? '<span style="width:14px;height:14px;border-radius:3px;border:1px solid currentColor;opacity:.6"></span>' : '') +
         '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(item.label || '') + '</span></span>' +
-        (children.length ? '<span style="font-size:9px;opacity:.7">' + (open ? '▾' : '▸') + '</span>' : '') +
+        (children.length ? '<span data-caret style="font-size:9px;opacity:.7">' + (open ? '▾' : '▸') + '</span>' : '') +
         '</div>'
-      return row + (children.length && open ? renderMenu(children, depth + 1) : '')
+      const childHtml = children.length
+        ? '<div data-ctrl-panel="' + panelId + '"' + (open ? '' : ' hidden') + '>' + renderMenu(children, depth + 1, path) + '</div>'
+        : ''
+      return row + childHtml
     }).join('')
 
     const tabs = props.showTabs === false
       ? ''
       : '<div style="display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-bottom:1px solid ' + line + ';background:' + (dark ? '#0d2135' : '#ffffff') + '">' +
         (Array.isArray(props.tabs) ? props.tabs : []).map((tab, index) =>
-          '<span style="height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:4px;font-size:12px;' +
+          '<span ' + ctrl('tab', tab, { act: 'toggle', toggle: 'group', group: 'shell-tabs', active: index === 0 }) +
+          ' style="height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:4px;font-size:12px;cursor:pointer;' +
           (index === 0 ? 'background:#3b6ef5;color:#fff' : 'border:1px solid ' + line + ';color:' + muted) + '">' + esc(tab) + (index === 0 ? ' <span style="opacity:.7">✕</span>' : '') + '</span>',
         ).join('') + '</div>'
 
@@ -86,7 +94,8 @@ export default {
       ? ''
       : '<div style="display:flex;align-items:center;gap:6px;padding:12px 16px 0;font-size:12px;color:' + muted + '">' +
         (Array.isArray(props.breadcrumb) ? props.breadcrumb : []).map((item, index, arr) =>
-          '<span style="color:' + (index === arr.length - 1 ? ink : muted) + '">' + esc(item) + '</span>' + (index < arr.length - 1 ? '<span>/</span>' : ''),
+          '<span ' + ctrl('link', item, index === arr.length - 1 ? { act: 'local' } : { act: 'nav' }) +
+          ' style="color:' + (index === arr.length - 1 ? ink : muted) + ';cursor:pointer">' + esc(item) + '</span>' + (index < arr.length - 1 ? '<span>/</span>' : ''),
         ).join('') + '</div>'
 
     return box(
@@ -100,9 +109,9 @@ export default {
       /* 右侧 */
       '<div style="flex:1;min-width:0;display:flex;flex-direction:column">' +
       '<div style="height:52px;display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:0 18px;background:' + (dark ? '#0d2135' : '#ffffff') + ';border-bottom:1px solid ' + line + '">' +
-      '<span style="font-size:12px;color:' + muted + '">全屏</span>' +
-      '<span style="font-size:12px;color:' + muted + '">⚙</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:' + ink + '"><span style="width:24px;height:24px;border-radius:50%;background:#3b6ef5;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px">管</span>' + field('user', props.user) + '</span>' +
+      '<span ' + ctrl('button', '全屏', { act: 'fullscreen' }) + ' style="font-size:12px;color:' + muted + ';cursor:pointer">全屏</span>' +
+      '<span ' + ctrl('button', '设置', { act: 'local' }) + ' style="font-size:12px;color:' + muted + ';cursor:pointer">⚙</span>' +
+      '<span ' + ctrl('button', props.user, { act: 'local' }) + ' style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:' + ink + ';cursor:pointer"><span style="width:24px;height:24px;border-radius:50%;background:#3b6ef5;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px">管</span>' + field('user', props.user) + '</span>' +
       '</div>' + tabs + breadcrumb +
       '<div style="flex:1;min-height:0;overflow:auto;padding:0"><div style="padding:16px;min-height:100%"></div></div>' +
       '</div></div>',

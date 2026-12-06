@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 音频播放器占位：波形 + 播放键 + 时间轴 + 音量。
@@ -56,7 +56,7 @@ export default {
     return box(
       '<div style="width:100%;height:100%;display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid ' + (dark ? 'rgba(120,160,220,.22)' : '#e3e6ec') + ';background:' + (dark ? 'rgba(12,32,54,.72)' : '#ffffff') + ';overflow:hidden">' +
       /* 播放键 */
-      '<span style="flex:0 0 auto;width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:' + accent + ';color:#fff">' +
+      '<span ' + ctrl('player', props.playing === false ? '播放' : '暂停', { act: 'local' }) + ' style="flex:0 0 auto;width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:' + accent + ';color:#fff">' +
       (props.playing === false
         ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>'
         : '<svg viewBox="0 0 24 24" width="16" height="16"><rect x="7" y="5" width="3.4" height="14" fill="currentColor"/><rect x="13.6" y="5" width="3.4" height="14" fill="currentColor"/></svg>') +

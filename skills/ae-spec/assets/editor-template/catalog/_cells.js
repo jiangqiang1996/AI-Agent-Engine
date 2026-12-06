@@ -1,4 +1,4 @@
-import { esc } from './_helpers.js'
+import { esc, ctrl } from './_helpers.js'
 
 /**
  * 是否为空态行：`{}` `null` `'-'` 或空字符串
@@ -23,7 +23,7 @@ export function cellHtml(value, theme) {
   if (Array.isArray(value)) return value.map((item) => cellHtml(item, theme)).join(' ')
   if (typeof value === 'object') {
     if (value.tag != null) return badgeHtml(String(value.tag), value.tone, theme)
-    if (value.link != null) return '<span style="color:' + (dark ? '#7dd3fc' : '#3b6ef5') + '">' + esc(value.link) + '</span>'
+    if (value.link != null) return '<span ' + ctrl('link', value.link, { act: 'nav' }) + ' style="color:' + (dark ? '#7dd3fc' : '#3b6ef5') + ';cursor:pointer">' + esc(value.link) + '</span>'
     if (value.strong != null) return '<strong>' + esc(value.strong) + '</strong>'
     if (value.text != null) return esc(value.text)
     return esc(JSON.stringify(value))

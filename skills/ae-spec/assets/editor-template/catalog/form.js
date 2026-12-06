@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 表单区块：把多个字段按栅格排好，是「新增/编辑弹窗」与「详情表单页」的主体。
@@ -115,8 +115,8 @@ export default {
     const footer = props.showFooter === false
       ? ''
       : '<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid ' + (dark ? 'rgba(120,160,220,.18)' : '#eef1f6') + '">' +
-        '<span style="height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px">' + field('cancelText', props.cancelText || '取消') + '</span>' +
-        '<span style="height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;background:#3b6ef5;color:#fff;font-size:12px">' + field('okText', props.okText || '确定') + '</span>' +
+        '<span ' + ctrl('button', props.cancelText || '取消', { act: 'nav' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;cursor:pointer;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px">' + field('cancelText', props.cancelText || '取消') + '</span>' +
+        '<span ' + ctrl('button', props.okText || '确定', { act: 'nav' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;cursor:pointer;background:#3b6ef5;color:#fff;font-size:12px">' + field('okText', props.okText || '确定') + '</span>' +
         '</div>'
 
     return box(

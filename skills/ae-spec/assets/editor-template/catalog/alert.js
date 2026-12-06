@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 消息提示：成功 / 失败 / 警告 / 普通提示，以及顶部全局提示条。
@@ -49,7 +49,7 @@ export default {
       '<div>' + field('text', props.text) + '</div>' +
       (props.note ? '<div style="color:' + (dark ? '#94a3b8' : '#6b7280') + ';font-size:11px;margin-top:2px">' + esc(props.note) + '</div>' : '') +
       '</div>' +
-      (props.closable === false ? '' : '<span style="font-size:11px;color:' + (dark ? '#94a3b8' : '#9aa4b2') + '">✕</span>') +
+      (props.closable === false ? '' : '<span ' + ctrl('close', '关闭提示', { act: 'hide' }) + ' style="font-size:11px;cursor:pointer;color:' + (dark ? '#94a3b8' : '#9aa4b2') + '">✕</span>') +
       '</div>',
       {},
     )

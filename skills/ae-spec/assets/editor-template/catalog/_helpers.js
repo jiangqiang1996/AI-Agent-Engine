@@ -88,6 +88,48 @@ export function field(key, value, cls) {
   return '<span class="cfield' + (cls ? ' ' + cls : '') + '" data-prop="' + esc(key) + '">' + esc(value == null ? '' : value) + '</span>'
 }
 
+/** link 对象 → 紧凑字符串（page:<id> / back / close） */
+export function linkValue(link) {
+  if (!link) return ''
+  if (typeof link === 'string') return link
+  if (typeof link !== 'object') return ''
+  if (link.type === 'page') return link.pageId ? 'page:' + link.pageId : ''
+  if (link.type === 'back' || link.type === 'close') return link.type
+  return ''
+}
+
+/**
+ * 语义控件属性：菜单项、按钮、页签、分页、树节点等可交互子部件统一标记。
+ *
+ * 导出运行时会为每个 data-ctrl 绑定点击 / 键盘 / 本地状态；构建期按文字匹配页面名，
+ * 把能推断出的跳转直接写进标签，因此组件不必手摆热区坐标。
+ *
+ * kind: menu | tab | button | link | tree | accordion | pager | dot | camera | map …
+ * options:
+ *   act    nav（默认，需要目标）| toggle（本地切换）| local（仅反馈）| fullscreen | step | hide
+ *   page   目标页面 id（写 data-goto）
+ *   link   跳转对象或紧凑字符串（写 data-link）
+ *   toggle open | group（本地切换方式）
+ *   group  分组名（同组互斥）
+ *   panel  受控面板 id（配合 data-ctrl-panel）
+ *   active 初始选中
+ *   open   初始展开（open 模式）
+ */
+export function ctrl(kind, label, options) {
+  const o = options || {}
+  const attrs = ['data-ctrl="' + esc(kind || 'button') + '"', 'data-label="' + esc(label == null ? '' : label) + '"']
+  if (o.act) attrs.push('data-act="' + esc(o.act) + '"')
+  if (o.page) attrs.push('data-goto="' + esc(o.page) + '"')
+  const link = linkValue(o.link)
+  if (link) attrs.push('data-link="' + esc(link) + '"')
+  if (o.toggle) attrs.push('data-toggle="' + esc(o.toggle) + '"')
+  if (o.group) attrs.push('data-toggle-group="' + esc(o.group) + '"')
+  if (o.panel) attrs.push('data-panel="' + esc(o.panel) + '"')
+  if (o.active) attrs.push('data-active="true"')
+  if (o.open != null) attrs.push('data-open="' + (o.open ? 'true' : 'false') + '"')
+  return attrs.join(' ')
+}
+
 export function svgRoot(width, height, body, extra) {
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + fmt(width) + ' ' + fmt(height) + '" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img"' + (extra ? ' ' + extra : '') + '>' + body + '</svg>'
 }

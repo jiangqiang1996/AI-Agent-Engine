@@ -1,11 +1,11 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 树木组件：组织架构、菜单树、分类树、权限树都用它。
  * nodes 采用嵌套结构，支持折叠、选中、勾选与图标。
  */
 
-function renderNodes(nodes, options, depth) {
+function renderNodes(nodes, options, depth, trail) {
   const { theme, guides, checkable, activeId, expanded } = options
   const dark = theme === 'dark'
   return nodes
@@ -15,8 +15,10 @@ function renderNodes(nodes, options, depth) {
       const open = expanded.has(node.id) || node.expanded === true
       const active = node.id != null && String(node.id) === activeId
       const pad = 6 + depth * 16
+      const path = trail ? trail + '-' + index : String(index)
+      const panelId = 'tree-' + path
       const caret = children.length
-        ? '<span style="width:12px;display:inline-flex;justify-content:center;color:' + (dark ? '#7dd3fc' : '#9aa4b2') + ';font-size:9px">' + (open ? '▼' : '▶') + '</span>'
+        ? '<span style="width:12px;display:inline-flex;justify-content:center;color:' + (dark ? '#7dd3fc' : '#9aa4b2') + ';font-size:9px"><span data-caret>' + (open ? '▼' : '▶') + '</span></span>'
         : '<span style="width:12px"></span>'
       const checkbox = checkable
         ? '<span style="width:12px;height:12px;border-radius:3px;border:1px solid ' + (node.checked ? '#3b6ef5' : dark ? '#4b5563' : '#c3cbd9') + ';background:' + (node.checked ? '#3b6ef5' : 'transparent') + ';color:#fff;font-size:9px;display:inline-flex;align-items:center;justify-content:center;margin-right:2px">' + (node.checked ? '✓' : '') + '</span>'
@@ -24,10 +26,15 @@ function renderNodes(nodes, options, depth) {
       const icon = node.icon ? '<span style="margin-right:4px;font-size:12px">' + esc(node.icon) + '</span>' : ''
       const count = node.count != null ? '<span style="margin-left:6px;font-size:11px;color:' + (dark ? '#7f97b8' : '#9aa4b2') + '">' + esc(node.count) + '</span>' : ''
       const row =
-        '<div style="display:flex;align-items:center;gap:2px;padding:4px 6px 4px ' + pad + 'px;border-radius:5px;font-size:' + (13 - Math.min(2, depth)) + 'px;' +
+        '<div ' + (children.length
+          ? ctrl('tree', node.label, { act: 'toggle', toggle: 'open', panel: panelId, open })
+          : ctrl('tree', node.label, { act: 'toggle', toggle: 'group', group: 'tree-select', active })) +
+        ' style="display:flex;align-items:center;gap:2px;cursor:pointer;padding:4px 6px 4px ' + pad + 'px;border-radius:5px;font-size:' + (13 - Math.min(2, depth)) + 'px;' +
         (active ? 'background:' + (dark ? 'rgba(88,200,255,.18)' : '#e4ebfd') + ';color:' + (dark ? '#bfe3ff' : '#3b6ef5') + ';font-weight:600' : 'color:' + (dark ? '#cbd5e1' : '#4b5563')) +
         '">' + caret + checkbox + icon + field('nodes.' + index + '.label', node.label) + count + '</div>'
-      const childHtml = children.length && open ? renderNodes(children, options, depth + 1) : ''
+      const childHtml = children.length
+        ? '<div data-ctrl-panel="' + panelId + '"' + (open ? '' : ' hidden') + '>' + renderNodes(children, options, depth + 1, path) + '</div>'
+        : ''
       return row + childHtml
     })
     .join('')

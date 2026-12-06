@@ -128,8 +128,7 @@ test('checkRender：未知部件、越界、悬空跳转、热区越界', async 
   )
 })
 
-test('checkRender：文字元素互相遮挡报 element-overlap，同组 / 无文字 / 整页框架不算', async () => {
-  const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog-overlap') })
+test('checkRender：文字元素互相遮挡报 element-overlap，同组 / 无文字 / 整页框架不算', async () => {  const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog-overlap') })
   const spec = makeSkeleton()
   const page = spec.prototype.pages[0]
   page.width = 600
@@ -148,6 +147,50 @@ test('checkRender：文字元素互相遮挡报 element-overlap，同组 / 无�
   const overlaps = checkRender(spec, catalog.entries).problems.filter((problem) => problem.kind === 'element-overlap')
   assert.equal(overlaps.length, 1)
   assert.match(overlaps[0].detail, /a\(comp-kpi\) 与 b\(comp-kpi\)/)
+})
+
+test('checkRender：控件没有跳转目标时给出交互提醒，不阻断渲染', async () => {
+  const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog-ctrl') })
+  const spec = makeSkeleton()
+  const page = spec.prototype.pages[0]
+  page.elements.push({ id: 'btn', kind: 'catalog', catalogId: 'comp-button', x: 0, y: 0, w: 100, h: 36, props: { text: '新增' } })
+  const report = checkRender(spec, catalog.entries)
+  assert.equal(report.problems.length, 0, '无目标只是提醒，不是渲染错误')
+  assert.ok(report.interactions.some((item) => item.kind === 'control-without-target' && item.detail.includes('新增')))
+
+  // 有同名页面时自动接线，提醒消失
+  spec.prototype.pages.push(defaultPage({ id: 'create', name: '新增' }))
+  const wired = checkRender(spec, catalog.entries)
+  assert.equal(wired.interactions.length, 0, '页面名可匹配时不应再提醒')
+})
+
+test('renderStaticHtml：组件内控件按页面名自动接线，显式目标优先', async () => {
+  const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog-static-ctrl') })
+  const spec = makeSkeleton()
+  const home = spec.prototype.pages[0]
+  spec.prototype.pages.push(defaultPage({ id: 'users', name: '用户管理' }))
+  home.elements.push({
+    id: 'nav', kind: 'catalog', catalogId: 'comp-sidenav', x: 0, y: 0, w: 190, h: 280,
+    props: { title: '菜单', items: [{ label: '用户管理' }, { label: '角色管理', page: 'users' }] },
+  })
+  const html = renderStaticHtml(spec, { catalog: catalog.entries })
+  assert.match(html, /data-ctrl="menu" data-label="用户管理"[^>]*data-goto="users"/)
+  assert.match(html, /data-ctrl="menu" data-label="角色管理"[^>]*data-goto="users"/, '显式 page 不被按名匹配覆盖')
+})
+
+test('runCheck：控件无目标只在 warnings 里提醒，不阻断构建', async () => {
+  const root = makeTmp()
+  try {
+    const workspace = workspaceDirs(root, WORK)
+    const spec = readySpec()
+    spec.prototype.pages[0].elements.push({ id: 'btn', kind: 'catalog', catalogId: 'comp-button', x: 340, y: 20, w: 100, h: 36, props: { text: '未配置按钮' } })
+    writeWorkspaceSpec(workspace, spec)
+    const result = await runCheck({ workspace })
+    assert.equal(result.ok, true)
+    assert.ok(result.warnings.some((warning) => warning.includes('交互提醒') && warning.includes('未配置按钮')))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('renderStaticHtml：自包含、视图切换、弹层与批注按锚点派生', async () => {
@@ -307,6 +350,10 @@ test('导出页运行时是真实可编译函数，自动预览不触发真实�
   assert.match(source, /pageByName/, '按页面名索引跳转目标')
   assert.match(source, /function linkBelowPoint/, '热区被点击时应先看它下面真正盖着的语义目标')
   assert.match(source, /elementsFromPoint/, '用命中测试判断热区下方的元素')
+  assert.match(source, /function activateControl/, '菜单 / 按钮 / 页签应统一走 activateControl')
+  assert.match(source, /data-ctrl/, '控件由 data-ctrl 标记')
+  assert.match(source, /data-ctrl-panel/, '展开 / 互斥控件应能切换受控面板')
+  assert.match(source, /ctrl-hint/, '没有目标的控件点击时应有可见提示')
 })
 
 test('jsonForScript 转义 < 与行分隔符', () => {

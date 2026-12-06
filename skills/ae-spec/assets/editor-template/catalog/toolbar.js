@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 工具栏：列表页的「新增 / 修改 / 删除 / 导入 / 导出 / 刷新」按钮条。
@@ -50,7 +50,8 @@ export default {
         const tone = map[item && item.tone] ? item.tone : 'default'
         const style = map[tone]
         return (
-          '<span style="height:32px;display:inline-flex;align-items:center;gap:4px;padding:0 14px;border-radius:6px;font-size:12px;background:' + style.bg + ';color:' + style.fg + ';border:1px solid ' + style.border + '">' +
+          '<span ' + ctrl('button', item && item.text, { act: 'nav', page: item && item.page, link: item && item.link }) +
+          ' style="height:32px;display:inline-flex;align-items:center;gap:4px;padding:0 14px;border-radius:6px;cursor:pointer;font-size:12px;background:' + style.bg + ';color:' + style.fg + ';border:1px solid ' + style.border + '">' +
           (item && item.icon ? esc(item.icon) + ' ' : '') +
           field('items.' + index + '.text', item && item.text) +
           '</span>'

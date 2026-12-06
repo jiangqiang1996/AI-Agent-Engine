@@ -17,6 +17,11 @@ export function formatCheckReport(result) {
   for (const problem of check.problems.slice(0, 30)) {
     lines.push(`    · 页面 ${problem.pageId} 元素 ${problem.elementId} [${problem.kind}] ${problem.detail}`)
   }
+  const interactions = check.interactions || []
+  lines.push(`  交互提醒   ${interactions.length} 个（控件可点，但还没有跳转目标）`)
+  for (const item of interactions.slice(0, 20)) {
+    lines.push(`    · 页面 ${item.pageId} 元素 ${item.elementId} [${item.kind}] ${item.detail}`)
+  }
   lines.push(`  一致性问题 ${result.consistency.problems.length} 个`)
   for (const problem of result.consistency.problems.slice(0, 20)) {
     lines.push(`    · [${problem.kind}] ${problem.detail}`)

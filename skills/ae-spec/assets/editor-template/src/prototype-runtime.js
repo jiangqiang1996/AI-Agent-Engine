@@ -127,6 +127,11 @@ export function runPrototype() {
     if (!node || !node.closest) return ''
     const scope = node.closest('.proto-page')
     if (!scope) return ''
+    const control = node.closest('[data-ctrl]')
+    if (control) {
+      const matched = pageByName[labelKey(control.getAttribute('data-label'))]
+      if (matched) return matched
+    }
     let el = node
     while (el && el !== scope) {
       const matched = pageByName[labelKey(el.textContent)]
@@ -314,6 +319,248 @@ export function runPrototype() {
     setFullscreen(!root.classList.contains('proto-fs'), true)
   }
 
+  /* ---------------- 控件交互（菜单 / 按钮 / 页签） ---------------- */
+
+  /** 选中态样式族：只互换颜色 / 背景 / 字重等状态属性，内边距与尺寸保持各自不变 */
+  const STATE_FAMILIES = [
+    ['background', 'background-color', 'background-image', 'background-position', 'background-size'],
+    ['color'],
+    ['border-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left'],
+    ['font-weight'],
+    ['box-shadow'],
+    ['opacity'],
+  ]
+
+  function cssEscape(value) {
+    if (window.CSS && CSS.escape) return CSS.escape(String(value))
+    return String(value).replace(/["\\]/g, '\\$&')
+  }
+
+  function styleDecls(node) {
+    return String(node.getAttribute('style') || '')
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((text) => {
+        const at = text.indexOf(':')
+        return { prop: at < 0 ? text.toLowerCase() : text.slice(0, at).trim().toLowerCase(), text }
+      })
+  }
+
+  function swapFamily(a, b, props) {
+    const da = styleDecls(a)
+    const db = styleDecls(b)
+    const own = (list) => list.filter((d) => props.indexOf(d.prop) >= 0).map((d) => d.text)
+    const keep = (list) => list.filter((d) => props.indexOf(d.prop) < 0).map((d) => d.text)
+    const aOwn = own(da)
+    const bOwn = own(db)
+    if (!aOwn.length && !bOwn.length) return
+    a.setAttribute('style', keep(da).concat(bOwn).join(';'))
+    b.setAttribute('style', keep(db).concat(aOwn).join(';'))
+  }
+
+  function swapState(a, b) {
+    if (!a || !b || a === b) return
+    for (const family of STATE_FAMILIES) swapFamily(a, b, family)
+  }
+
+  function scopeOf(node) {
+    return node.closest('.el') || node.closest('.proto-page') || document
+  }
+
+  /** 有展开的面板时允许溢出元素框（下拉菜单 / 折叠内容），否则恢复裁切 */
+  function syncOverflow(scope) {
+    const element = scope && scope.closest ? scope.closest('.el') : null
+    if (!element) return
+    // 先恢复上一次为展开面板放开的裁切
+    for (const node of element.querySelectorAll('[data-ctrl-overflow]')) {
+      node.style.overflow = node.getAttribute('data-ctrl-overflow') || ''
+      node.removeAttribute('data-ctrl-overflow')
+    }
+    const open = Array.from(element.querySelectorAll('[data-ctrl-panel]')).some((panel) => !panel.hidden)
+    element.style.overflow = open ? 'visible' : ''
+    element.style.zIndex = open ? '20' : ''
+    if (!open) return
+    // 组件自己的外层容器常带 overflow:hidden，逐层放开直到元素根
+    for (const panel of element.querySelectorAll('[data-ctrl-panel]:not([hidden])')) {
+      let node = panel.parentElement
+      while (node && node !== element) {
+        const style = getComputedStyle(node)
+        if (style.overflow === 'hidden' || style.overflowY === 'hidden') {
+          node.setAttribute('data-ctrl-overflow', node.style.overflow || '')
+          node.style.overflow = 'visible'
+        }
+        node = node.parentElement
+      }
+    }
+  }
+
+  /** 同组互斥：选中态样式互换，受控面板跟着显示 / 隐藏 */
+  function activateGroup(control) {
+    const group = control.getAttribute('data-toggle-group') || ''
+    const scope = scopeOf(control)
+    const members = group
+      ? Array.from(scope.querySelectorAll('[data-toggle-group="' + cssEscape(group) + '"]'))
+      : [control]
+    const previous = members.find((member) => member.getAttribute('data-active') === 'true') || null
+    for (const member of members) {
+      const on = member === control
+      if (on) member.setAttribute('data-active', 'true')
+      else member.removeAttribute('data-active')
+      member.classList.toggle('ctrl-active', on)
+      const panelId = member.getAttribute('data-panel')
+      if (!panelId) continue
+      const panel = scope.querySelector('[data-ctrl-panel="' + cssEscape(panelId) + '"]')
+      if (panel) panel.hidden = !on
+    }
+    // 下拉选项：选中后把值写回触发器并收起菜单
+    const optionValue = control.getAttribute('data-option-value')
+    if (optionValue != null) {
+      const display = scope.querySelector('[data-select-value]')
+      if (display) display.textContent = optionValue
+    }
+    const closePanel = control.getAttribute('data-close-panel')
+    if (closePanel) {
+      const panel = scope.querySelector('[data-ctrl-panel="' + cssEscape(closePanel) + '"]')
+      if (panel) panel.hidden = true
+      for (const trigger of scope.querySelectorAll('[data-panel="' + cssEscape(closePanel) + '"]')) {
+        trigger.setAttribute('data-open', 'false')
+        trigger.setAttribute('aria-expanded', 'false')
+      }
+    }
+    swapState(previous, control)
+    syncOverflow(scope)
+  }
+
+  /** 展开 / 收起：切换受控面板、箭头与 aria-expanded */
+  function toggleOpen(control) {
+    const scope = scopeOf(control)
+    const panelId = control.getAttribute('data-panel') || ''
+    const panel = panelId ? scope.querySelector('[data-ctrl-panel="' + cssEscape(panelId) + '"]') : null
+    const open = panel ? panel.hidden : control.getAttribute('data-open') !== 'true'
+    if (panel) panel.hidden = !open
+    control.setAttribute('data-open', open ? 'true' : 'false')
+    control.setAttribute('aria-expanded', open ? 'true' : 'false')
+    const caret = control.querySelector('[data-caret]')
+    if (caret) caret.textContent = open ? '▾' : '▸'
+    syncOverflow(scope)
+  }
+
+  function stepControl(control) {
+    const scope = scopeOf(control)
+    const value = scope.querySelector('[data-step-value]')
+    if (!value) return
+    const delta = Number(control.getAttribute('data-step')) || 0
+    const min = Number(control.getAttribute('data-step-min'))
+    const max = Number(control.getAttribute('data-step-max'))
+    let next = (Number(value.textContent) || 0) + delta
+    if (Number.isFinite(min)) next = Math.max(min, next)
+    if (Number.isFinite(max)) next = Math.min(max, next)
+    value.textContent = String(next)
+  }
+
+  let hintTimer = null
+
+  /** 没有目标时的可见反馈：贴在控件上方的小提示，不打断浏览 */
+  function showHint(control) {
+    const label = control.getAttribute('data-label') || String(control.textContent || '').replace(/\s+/g, ' ').trim()
+    const previous = document.querySelector('.ctrl-hint')
+    if (previous) previous.remove()
+    const hint = document.createElement('div')
+    hint.className = 'ctrl-hint'
+    hint.textContent = label ? '「' + label + '」还没有配置跳转' : '这个控件还没有配置跳转'
+    document.body.appendChild(hint)
+    const rect = control.getBoundingClientRect()
+    const left = Math.max(8, Math.min(window.innerWidth - hint.offsetWidth - 8, rect.left + rect.width / 2 - hint.offsetWidth / 2))
+    const top = Math.max(8, rect.top - hint.offsetHeight - 8)
+    hint.style.left = left + 'px'
+    hint.style.top = top + 'px'
+    if (hintTimer) clearTimeout(hintTimer)
+    hintTimer = setTimeout(() => hint.remove(), 1800)
+  }
+
+  /** 执行控件交互：显式跳转 → 本地切换 → 通用反馈，任何控件都有响应 */
+  function activateControl(control) {
+    if (!control) return false
+    const goto = control.getAttribute('data-goto')
+    if (goto) {
+      setView('proto')
+      nav(goto)
+      return true
+    }
+    // 地图区域 / 返回与鼠标点击保持同一优先级
+    if (control.hasAttribute('data-drill-back')) {
+      drillBack(control.closest('.map-drill'))
+      return true
+    }
+    const drillKey = control.getAttribute('data-drill')
+    if (drillKey) {
+      drillTo(control.closest('.map-drill'), drillKey)
+      return true
+    }
+    const link = control.getAttribute('data-link')
+    if (link) {
+      followLink(link)
+      return true
+    }
+    // 控件文字与页面名一致时优先跳转（菜单项 / 页签 / 面包屑的默认行为；展开类控件先展开）
+    if (control.getAttribute('data-toggle') !== 'open') {
+      const auto = autoPageId(control)
+      if (auto) {
+        nav(auto)
+        return true
+      }
+    }
+    const act = control.getAttribute('data-act') || 'nav'
+    if (act === 'fullscreen') {
+      setFullscreen(!root.classList.contains('proto-fs'), true)
+      return true
+    }
+    if (act === 'step') {
+      stepControl(control)
+      return true
+    }
+    if (act === 'hide') {
+      const card = control.closest('[data-card]') || control.closest('.el')
+      if (card) card.hidden = true
+      return true
+    }
+    if (act === 'local') {
+      control.classList.add('ctrl-pulse')
+      setTimeout(() => control.classList.remove('ctrl-pulse'), 320)
+      return true
+    }
+    const toggle = control.getAttribute('data-toggle')
+    if (toggle === 'open') {
+      toggleOpen(control)
+      return true
+    }
+    if (toggle === 'group') {
+      activateGroup(control)
+      return true
+    }
+    showHint(control)
+    return true
+  }
+
+  /** 补上可点击、可聚焦、可键盘激活的语义 */
+  function prepareControls() {
+    for (const control of root.querySelectorAll('[data-ctrl]')) {
+      control.setAttribute('role', 'button')
+      if (!control.hasAttribute('tabindex')) control.setAttribute('tabindex', '0')
+      control.classList.add('ui-ctrl')
+      if (control.getAttribute('data-toggle') === 'open') {
+        const open = control.getAttribute('data-open') !== 'false'
+        control.setAttribute('aria-expanded', open ? 'true' : 'false')
+        const caret = control.querySelector('[data-caret]')
+        if (caret && !caret.textContent.trim()) caret.textContent = open ? '▾' : '▸'
+      }
+      if (control.getAttribute('data-toggle') === 'group' && control.getAttribute('data-active') === 'true') {
+        control.classList.add('ctrl-active')
+      }
+    }
+  }
+
   /* ---------------- 地图下钻 ---------------- */
   function drillTo(box, key) {
     if (!box || !key) return
@@ -331,6 +578,7 @@ export function runPrototype() {
     if (name) name.textContent = label
     const backBtn = box.querySelector('.map-drill-back')
     if (backBtn) backBtn.hidden = false
+    prepareControls()
   }
 
   function drillBack(box) {
@@ -348,6 +596,7 @@ export function runPrototype() {
       const backBtn = box.querySelector('.map-drill-back')
       if (backBtn) backBtn.hidden = true
     }
+    prepareControls()
   }
 
   /* ---------------- 事件 ---------------- */
@@ -391,12 +640,27 @@ export function runPrototype() {
       event.preventDefault()
       return
     }
+    // 控件兜底：页签 / 折叠 / 菜单互斥 / 步进 / 无目标提示，任何菜单和按钮都有响应
+    const control = target.closest('[data-ctrl]')
+    if (control) {
+      event.preventDefault()
+      activateControl(control)
+      return
+    }
     // 没有显式交互时按名匹配：原型内文字（如左侧菜单项）与页面名一致就跳过去
     const auto = autoPageId(target)
     if (auto) {
       event.preventDefault()
       nav(auto)
     }
+  })
+
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    const control = event.target.closest ? event.target.closest('[data-ctrl]') : null
+    if (!control) return
+    event.preventDefault()
+    activateControl(control)
   })
 
   if (layout) {
@@ -462,6 +726,7 @@ export function runPrototype() {
   }
 
   if (layout) setView(layout.getAttribute('data-view') || 'proto')
+  prepareControls()
   render()
   syncActiveSection()
   window.addEventListener('hashchange', applyHash)

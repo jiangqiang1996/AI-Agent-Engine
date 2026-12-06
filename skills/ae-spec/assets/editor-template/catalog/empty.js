@@ -1,4 +1,4 @@
-import { esc, num, field, box } from './_helpers.js'
+import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 空态 / 结果态：列表无数据、搜索无结果、加载失败、无权限。
@@ -37,7 +37,7 @@ export default {
       '<div style="font-size:34px;line-height:1;color:' + (dark && props.kind === 'empty' ? '#64748b' : preset.color) + '">' + preset.icon + '</div>' +
       '<div style="font-size:14px;font-weight:600;color:' + ink + '">' + (props.title ? field('title', props.title) : esc(preset.title)) + '</div>' +
       '<div style="font-size:12px;line-height:1.7;color:' + muted + ';max-width:80%">' + (props.desc ? esc(props.desc) : esc(preset.desc)) + '</div>' +
-      (props.actionText ? '<span style="margin-top:6px;height:30px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;background:#3b6ef5;color:#fff;font-size:12px">' + field('actionText', props.actionText) + '</span>' : '') +
+      (props.actionText ? '<span ' + ctrl('button', props.actionText, { act: 'nav' }) + ' style="margin-top:6px;height:30px;display:inline-flex;align-items:center;padding:0 16px;border-radius:6px;cursor:pointer;background:#3b6ef5;color:#fff;font-size:12px">' + field('actionText', props.actionText) + '</span>' : '') +
       '</div>',
       {},
     )

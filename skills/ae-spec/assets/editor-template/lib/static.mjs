@@ -15,6 +15,7 @@ import {
   normalizePresent,
   prototypePages,
   renderElementInner,
+  wireControls,
 } from './model.mjs'
 
 export function jsonForScript(value) {
@@ -35,9 +36,10 @@ function renderPins(targetId, annotationsByTarget) {
   return `<span class="pin pin-${escapeHtml(first.severity || 'minor')}" title="${escapeHtml(first.text || '')}">${list.length}</span>`
 }
 
-function renderPageElements(page, annotationsByTarget, catalog) {
+function renderPageElements(page, annotationsByTarget, catalog, pageIndex) {
   const theme = pageTheme(page)
   const bg = pageBackground(page)
+  const overlay = normalizePresent(page.present) !== 'page'
   return (Array.isArray(page.elements) ? page.elements : []).map((element) => {
     const style = `position:absolute;left:${Math.round(Number(element.x) || 0)}px;top:${Math.round(Number(element.y) || 0)}px;width:${Math.round(Number(element.w) || 100)}px;height:${Math.round(Number(element.h) || 60)}px`
     const link = elementLinkValue(element)
@@ -47,18 +49,21 @@ function renderPageElements(page, annotationsByTarget, catalog) {
       theme,
       bg,
     }, catalog)
+    // 组件内的菜单 / 按钮统一接线：显式目标 > 同名热区 > 页面名 > 通用动作
+    const wired = wireControls(inner, pageIndex, { overlay, hotspots: element.hotspots, elementLink: link })
     const hotspots = (Array.isArray(element.hotspots) ? element.hotspots : []).map((hotspot) => {
       const hotspotLink = elementLinkValue(hotspot)
       const hotspotStyle = `position:absolute;left:${Math.round(Number(hotspot.x) || 0)}px;top:${Math.round(Number(hotspot.y) || 0)}px;width:${Math.round(Number(hotspot.w) || 40)}px;height:${Math.round(Number(hotspot.h) || 30)}px`
       return `<div class="hotspot"${hotspotLink ? ` data-link="${escapeHtml(hotspotLink)}"` : ''} title="${escapeHtml(hotspot.label || '按钮交互')}" style="${hotspotStyle}"></div>`
     }).join('')
-    return `<div class="el el-${escapeHtml(element.kind)}${link ? ' linked' : ''}" id="${escapeHtml(element.id)}"${link ? ` data-link="${escapeHtml(link)}"` : ''} style="${style}">${renderPins(element.id, annotationsByTarget)}${inner}${hotspots}</div>`
+    return `<div class="el el-${escapeHtml(element.kind)}${link ? ' linked' : ''}" id="${escapeHtml(element.id)}"${link ? ` data-link="${escapeHtml(link)}"` : ''} style="${style}">${renderPins(element.id, annotationsByTarget)}${wired.html}${hotspots}</div>`
   }).join('')
 }
 
 function renderPrototype(spec, annotationsByTarget, catalog) {
   const pages = prototypePages(spec)
   if (!pages.length) return ''
+  const pageIndex = pages.map((page) => ({ id: page.id, name: page.name || page.id }))
   const startPageId = findPage(spec, spec.prototype && spec.prototype.startPageId)
     ? spec.prototype.startPageId
     : pages[0].id
@@ -75,7 +80,7 @@ function renderPrototype(spec, annotationsByTarget, catalog) {
     const innerStyle = sizeStyle ? ` style="${sizeStyle}background:${escapeHtml(pageBackground(page))}"` : ''
     // 叠加页的外层只做遮罩：底色写在内容层，避免外层背景盖住遮罩与底层页
     const outerBackground = stacked ? '' : `background:${escapeHtml(pageBackground(page))}`
-    return `<div class="proto-page" data-page="${escapeHtml(page.id)}" data-present="${escapeHtml(present)}" data-theme="${pageTheme(page)}" data-overlay="${stacked ? 'true' : 'false'}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;${outerBackground}"><div class="page-inner"${innerStyle}>${renderPageElements(page, annotationsByTarget, catalog)}</div>${renderPins(page.id, annotationsByTarget)}</div>`
+    return `<div class="proto-page" data-page="${escapeHtml(page.id)}" data-present="${escapeHtml(present)}" data-theme="${pageTheme(page)}" data-overlay="${stacked ? 'true' : 'false'}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;${outerBackground}"><div class="page-inner"${innerStyle}>${renderPageElements(page, annotationsByTarget, catalog, pageIndex)}</div>${renderPins(page.id, annotationsByTarget)}</div>`
   }).join('')
   return [
     `<section class="proto" id="proto" data-start="${escapeHtml(startPageId)}">`,
@@ -209,6 +214,13 @@ const STATIC_STYLE = [
   '.el.linked:hover{outline:2px solid var(--accent);outline-offset:-2px}',
   '.hotspot{position:absolute;z-index:5;cursor:pointer;background:transparent;border:1px dashed transparent}',
   '.hotspot:hover{border-color:var(--accent);background:rgba(59,110,245,.07)}',
+  '.ui-ctrl{cursor:pointer;transition:filter .12s ease}',
+  '.ui-ctrl:hover{filter:brightness(1.08)}',
+  '.ui-ctrl:active{filter:brightness(.92)}',
+  '.ui-ctrl:focus-visible{outline:2px solid var(--accent);outline-offset:1px}',
+  '.ui-ctrl.ctrl-pulse{filter:brightness(1.22)}',
+  '[data-ctrl-panel][hidden]{display:none!important}',
+  '.ctrl-hint{position:fixed;z-index:1200;max-width:280px;padding:6px 10px;border-radius:8px;background:rgba(15,23,42,.92);color:#fff;font-size:12px;line-height:1.5;pointer-events:none;box-shadow:0 8px 24px rgba(15,23,42,.28)}',
   '.el.anno-hl{outline:3px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px rgba(59,110,245,.18)}',
   '.el>.pin{position:absolute;margin:0;transform:translate(-50%,-50%)}',
   '.annos{padding:20px 16px 60px;border-left:1px solid var(--line);height:auto;max-height:100dvh;overflow:auto;position:sticky;top:0;background:var(--card)}',
