@@ -468,7 +468,7 @@ export function renderMermaid(source, options = {}) {
 }
 
 const LIST_LINE = /^(\s*)([-*+]|\d+\.)\s+(.*)$/
-const TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/
 
 function splitTableRow(line) {
   const cells = []

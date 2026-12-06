@@ -9,10 +9,73 @@
  */
 
 export function runPrototype() {
-  const root = document.getElementById('proto')
-  if (!root) return
-
   const layout = document.querySelector('.layout')
+  const viewDoc = layout ? layout.querySelector('.view-doc') : null
+  const outlineLinks = Array.from(document.querySelectorAll('.outline a[href^="#"]'))
+  const docSections = Array.from(document.querySelectorAll('.view-doc .sec'))
+
+  /** 目录高亮：当前阅读 / 跳转到的章节 */
+  function setActiveSection(id) {
+    for (const link of outlineLinks) {
+      const href = link.getAttribute('href') || ''
+      link.classList.toggle('active', href.charAt(0) === '#' && href.slice(1) === id)
+    }
+  }
+
+  /** 文档栏是否自身可滚动；窄屏下整页滚动，退回到窗口滚动 */
+  function docScroller() {
+    return viewDoc && viewDoc.scrollHeight > viewDoc.clientHeight + 1 ? viewDoc : null
+  }
+
+  function syncActiveSection() {
+    if (!viewDoc || !docSections.length) return
+    const scroller = docScroller()
+    const top = scroller ? scroller.getBoundingClientRect().top + 24 : 24
+    let currentId = docSections[0].id
+    for (const section of docSections) {
+      if (section.getBoundingClientRect().top <= top) currentId = section.id
+      else break
+    }
+    setActiveSection(currentId)
+  }
+
+  function flash(node) {
+    if (!node || !node.classList) return
+    node.classList.add('anno-hl')
+    setTimeout(() => node.classList.remove('anno-hl'), 2500)
+  }
+
+  /** 锚点节点：章节 / 元素有 id，原型页只有 data-page */
+  function targetNode(id) {
+    return document.getElementById(id) || document.querySelector(`.proto-page[data-page="${id}"]`)
+  }
+
+  /** 跳到章节：标题对齐视口顶部，目录同步高亮，章节短暂描边 */
+  function scrollToSection(id) {
+    const anchor = document.getElementById(id)
+    if (!anchor) return
+    const heading = (anchor.querySelector && anchor.querySelector('h2')) || anchor
+    const scroller = docScroller()
+    if (scroller && scroller.contains(heading)) {
+      // 只滚文档栏，避免 scrollIntoView 连带滚动外层容器
+      const offset = heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+      scroller.scrollTop += offset - 12
+    } else if (heading.scrollIntoView) {
+      heading.scrollIntoView({ block: 'start' })
+    }
+    setActiveSection(id)
+    flash(anchor)
+  }
+
+  if (viewDoc) viewDoc.addEventListener('scroll', syncActiveSection, { passive: true })
+  window.addEventListener('scroll', syncActiveSection, { passive: true })
+
+  const root = document.getElementById('proto')
+  if (!root) {
+    syncActiveSection()
+    return
+  }
+
   const start = root.getAttribute('data-start') || ''
   const pages = {}
   root.querySelectorAll('.proto-page').forEach((page) => {
@@ -21,12 +84,16 @@ export function runPrototype() {
 
   const tabs = Array.from(root.querySelectorAll('[data-goto]'))
   const cards = Array.from(document.querySelectorAll('[data-anno-target]'))
+  const annos = document.querySelector('.annos')
   const annoCount = document.querySelector('.anno-visible')
+  const annoTotal = document.querySelector('.anno-total')
+  const protoTotal = annos ? Number(annos.getAttribute('data-proto-total')) || 0 : 0
+  const docTotal = annos ? Number(annos.getAttribute('data-doc-total')) || 0 : 0
   const viewport = root.querySelector('.proto-viewport')
   const fit = root.querySelector('.proto-fit')
   const stage = root.querySelector('.proto-stage')
 
-  /** 内嵌规格：只保留批注过滤与跳转需要的 id 结构 */
+  /** 内嵌规格：只保留批注跳转需要的「元素 → 页面」结构 */
   let specData = null
   try {
     const node = document.getElementById('spec-data')
@@ -35,7 +102,6 @@ export function runPrototype() {
     specData = null
   }
 
-  const sectionIds = new Set((specData && specData.sections) || [])
   /** 元素 id → 所属页面 id */
   const elementPage = {}
   const specPages = (specData && specData.prototype && specData.prototype.pages) || []
@@ -104,6 +170,7 @@ export function runPrototype() {
       if (hit) shown += 1
     }
     if (annoCount) annoCount.textContent = String(shown)
+    if (annoTotal) annoTotal.textContent = String(inDoc ? docTotal : protoTotal)
   }
 
   function render() {
@@ -144,21 +211,16 @@ export function runPrototype() {
   }
 
   function jumpTo(id) {
-    if (!id || !specData || !specData.prototype) return
+    if (!id) return
     const pageId = pageOfTarget(id)
     if (pageId && pages[pageId]) {
       setView('proto')
       nav(pageId)
-      const node = document.getElementById(id)
-      if (node) {
-        node.classList.add('anno-hl')
-        setTimeout(() => node.classList.remove('anno-hl'), 2500)
-      }
+      flash(targetNode(id))
       return
     }
     setView('doc')
-    const anchor = document.getElementById(id)
-    if (anchor && anchor.scrollIntoView) anchor.scrollIntoView({ block: 'center' })
+    scrollToSection(id)
   }
 
   function setView(view) {
@@ -168,6 +230,7 @@ export function runPrototype() {
     for (const button of buttons) button.classList.toggle('active', button.getAttribute('data-view-btn') === view)
     if (view === 'proto') fitPage()
     filterAnnotations()
+    if (view === 'doc') syncActiveSection()
   }
 
   function setFullscreen(on, gesture) {
@@ -276,7 +339,16 @@ export function runPrototype() {
         return
       }
       const viewLink = target.closest('[data-view-link]')
-      if (viewLink) setView(viewLink.getAttribute('data-view-link'))
+      if (viewLink) {
+        const href = viewLink.getAttribute('href') || ''
+        if (href.charAt(0) === '#') {
+          event.preventDefault()
+          setView('doc')
+          scrollToSection(href.slice(1))
+        } else {
+          setView(viewLink.getAttribute('data-view-link'))
+        }
+      }
       // 文档章节里的「对应原型」按钮在 #proto 之外，必须在这里处理
       const goto = target.closest('[data-goto]')
       if (goto && !root.contains(goto)) {
@@ -306,11 +378,22 @@ export function runPrototype() {
       setView('proto')
       return
     }
-    if (document.getElementById(hash)) setView('doc')
+    const node = targetNode(hash)
+    if (!node) return
+    const pageId = pageOfTarget(hash)
+    if (pageId && pages[pageId]) {
+      setView('proto')
+      nav(pageId)
+      flash(node)
+    } else {
+      setView('doc')
+      scrollToSection(hash)
+    }
   }
 
   if (layout) setView(layout.getAttribute('data-view') || 'proto')
   render()
+  syncActiveSection()
   window.addEventListener('hashchange', applyHash)
   applyHash()
   if (location.search && location.search.indexOf('preview') >= 0) setFullscreen(true)

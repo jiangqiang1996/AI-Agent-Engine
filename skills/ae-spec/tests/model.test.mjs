@@ -122,6 +122,51 @@ test('批注：单一 targetId 派生作用域、所属页面与锚点标签', (
   assert.deepEqual(result.counts.byScope, { prototype: 3, document: 1 })
 })
 
+test('批注视图：未知锚点与各类计数都派生正确，原始批注不被改写', () => {
+  const spec = makeSkeleton()
+  const page = spec.prototype.pages[0]
+  page.elements.push(
+    { id: 'el-1', kind: 'catalog', catalogId: 'comp-kpi', x: 0, y: 0, w: 10, h: 10, props: {} },
+    { id: 'img-1', kind: 'image', x: 20, y: 0, w: 10, h: 10, src: 'assets/a.png', alt: 'Logo' },
+  )
+  spec.annotations = [
+    { id: 'a1', targetId: 'el-1', category: 'issue', severity: 'blocker', status: 'open', text: '一' },
+    { id: 'a2', targetId: 'img-1', category: 'suggestion', severity: 'major', status: 'resolved', text: '二' },
+    { id: 'a3', targetId: spec.sections[0].id, category: 'todo', severity: 'major', status: 'open', text: '三' },
+  ]
+  const ghost = resolveAnnotation({ id: 'g', targetId: 'ghost' }, collectTargets(spec))
+  assert.equal(ghost.scope, 'prototype')
+  assert.equal(ghost.pageId, '')
+  assert.equal(ghost.targetKind, 'unknown')
+  assert.equal(resolveAnnotation({ id: 'i', targetId: 'img-1' }, collectTargets(spec)).targetLabel, '图片 · Logo')
+
+  const { counts, items } = buildAnnotations(spec)
+  assert.deepEqual(counts.byScope, { prototype: 2, document: 1 })
+  assert.deepEqual(counts.bySeverity, { blocker: 1, major: 2 })
+  assert.deepEqual(counts.byCategory, { issue: 1, suggestion: 1, todo: 1 })
+  assert.deepEqual(counts.byStatus, { open: 2, resolved: 1 })
+  assert.equal(items[0].category, 'issue')
+  assert.equal(spec.annotations[0].scope, undefined, '派生字段不写回原数据')
+})
+
+test('元素构造：显式尺寸 / 属性覆盖并深拷贝，热区互不共享引用', () => {
+  const def = { id: 'comp-x', size: { w: 120, h: 40 }, defaultProps: { text: 'x', config: { grid: true } } }
+  const hotspots = [{ id: 'hs', x: 0, y: 0, w: 10, h: 10 }]
+  const element = makeCatalogElement(def, { x: 5, y: 6, w: 70, h: 8, props: { text: 'y' }, hotspots })
+  assert.deepEqual([element.x, element.y, element.w, element.h], [5, 6, 70, 8])
+  assert.deepEqual(element.props, { text: 'y', config: { grid: true } })
+  element.props.config.grid = false
+  assert.equal(def.defaultProps.config.grid, true, 'props 是深拷贝')
+  element.hotspots[0].x = 99
+  assert.equal(hotspots[0].x, 0, 'hotspots 是深拷贝')
+
+  assert.equal(normalizeLink({ type: 'page', pageId: '' }), null)
+  assert.equal(normalizeLink({ type: 'bogus' }), null)
+  assert.equal(normalizeLink(null), null)
+  const image = defaultImage({})
+  assert.deepEqual([image.w, image.h, image.fit, image.style.radius], [260, 180, 'cover', 8])
+})
+
 test('一致性：坏引用 / 重复 id / 缺失锚点都是阻断项，页面缺规则是提醒', () => {
   const spec = makeSkeleton()
   const page = defaultPage({ id: 'p1', name: '列表' })

@@ -134,6 +134,7 @@ const STATIC_STYLE = [
   '.doc-body{padding:28px 36px 120px;min-width:0}',
   '.outline a{display:block;color:var(--muted);text-decoration:none;padding:4px 8px;border-radius:6px;margin-bottom:2px}',
   '.outline a:hover{background:#eef1f7;color:var(--ink)}',
+  '.outline a.active{background:#e4ebfd;color:var(--accent);font-weight:600}',
   '.viewbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:8px;height:46px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}',
   '.vb-btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 16px;cursor:pointer;font:inherit;font-weight:600;color:var(--muted)}',
   '.vb-btn:hover{background:#eef1f7;color:var(--ink)}',
@@ -143,7 +144,8 @@ const STATIC_STYLE = [
   '.layout[data-view="doc"] .view-proto{display:none}',
   '.ol-group{margin-bottom:16px}',
   '.ol-head{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 8px 6px}',
-  '.sec{margin-bottom:36px;position:relative}',
+  '.sec{margin-bottom:36px;position:relative;scroll-margin-top:58px}',
+  '.sec.anno-hl{outline:3px solid var(--accent);outline-offset:6px;border-radius:8px}',
   '.sec>h2{font-size:18px;border-left:3px solid var(--accent);padding-left:10px;margin:0 0 12px}',
   '.sec-pages{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 0;font-size:12px;color:var(--muted)}',
   '.sec-page-link{border:1px solid var(--line);background:#fff;border-radius:14px;padding:2px 10px;font:inherit;font-size:12px;color:var(--accent);cursor:pointer}',
@@ -271,6 +273,17 @@ export function renderStaticHtml(spec, options = {}) {
   const hasProto = Boolean(protoHtml)
   const hasDoc = sections.length > 0
   const defaultView = hasProto ? 'proto' : 'doc'
+
+  // 批注按作用域独立统计：原型视图看原型批注，文档视图看文档批注
+  const protoTotal = counts.byScope.prototype || 0
+  const docTotal = counts.byScope.document || 0
+  const startPageId = findPage(spec, spec.prototype && spec.prototype.startPageId)
+    ? spec.prototype.startPageId
+    : (pages[0] ? pages[0].id : '')
+  const initialTotal = defaultView === 'doc' ? docTotal : protoTotal
+  const initialVisible = defaultView === 'doc'
+    ? docTotal
+    : items.filter((item) => item.scope === 'prototype' && item.pageId === startPageId).length
   const viewbarHtml = hasProto && hasDoc
     ? [
         '<div class="viewbar" role="tablist">',
@@ -283,21 +296,14 @@ export function renderStaticHtml(spec, options = {}) {
 
   const meta = (spec && spec.meta) || {}
   const specJson = jsonForScript({
-    meta: { title: meta.title || '', version: meta.version || '' },
-    sections: sections.map((section) => section.id),
     prototype: {
-      startPageId: (spec.prototype && spec.prototype.startPageId) || '',
       pages: pages.map((page) => ({
         id: page.id,
         elements: (Array.isArray(page.elements) ? page.elements : []).map((element) => ({ id: element.id })),
       })),
     },
-    annotations: (Array.isArray(spec.annotations) ? spec.annotations : []).map((annotation) => ({
-      id: annotation.id,
-      targetId: annotation.targetId,
-    })),
   })
-  const runtime = protoHtml ? `<script>(${runPrototype.toString()})()</script>` : ''
+  const runtime = protoHtml || sections.length ? `<script>(${runPrototype.toString()})()</script>` : ''
 
   return [
     '<!doctype html>',
@@ -318,7 +324,7 @@ export function renderStaticHtml(spec, options = {}) {
     viewbarHtml,
     `<div class="layout${viewbarHtml ? ' has-viewbar' : ''}${counts.total ? ' has-annos' : ''}" data-view="${defaultView}">`,
     `<main class="doc"><div class="view view-proto">${protoHtml}</div><div class="view view-doc"><nav class="outline">${outlineHtml}</nav><div class="doc-body">${docHtml}</div></div></main>`,
-    counts.total ? `<aside class="annos"><h2>批注清单（<span class="anno-visible">${counts.total}</span> / ${counts.total}）</h2><div class="anno-list">${cardsHtml}</div></aside>` : '',
+    counts.total ? `<aside class="annos" data-proto-total="${protoTotal}" data-doc-total="${docTotal}"><h2>批注清单（<span class="anno-visible">${initialVisible}</span> / <span class="anno-total">${initialTotal}</span>）</h2><div class="anno-list">${cardsHtml}</div></aside>` : '',
     '</div>',
     `<script id="spec-data" type="application/json">${specJson}</script>`,
     runtime,

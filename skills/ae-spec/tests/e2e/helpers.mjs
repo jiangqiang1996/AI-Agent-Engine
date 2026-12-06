@@ -136,6 +136,7 @@ export async function launchBrowser({ executablePath, port } = {}) {
       '--no-default-browser-check',
       '--disable-extensions',
       '--disable-dev-shm-usage',
+      '--window-size=1440,900',
       `--remote-debugging-port=${debugPort}`,
       `--user-data-dir=${userDataDir}`,
       'about:blank',

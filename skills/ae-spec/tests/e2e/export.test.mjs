@@ -335,6 +335,142 @@ test('E2E：原型/文档视图切换与批注过滤', { skip: SKIP }, async (t)
   assert.equal(jumpedPage, 'pg', '应定位到章节关联的原型页')
 })
 
+test('E2E：批注按视图独立计数，点击文档批注定位章节并高亮大纲', { skip: SKIP }, async (t) => {
+  const { browser } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const first = model.defaultPage({ id: 'pg-1', name: '第一页' })
+    const second = model.defaultPage({ id: 'pg-2', name: '第二页' })
+    first.elements.push(el('comp-button', 40, 40, { text: '按钮一' }, null, 'btn-1'))
+    second.elements.push(el('comp-button', 40, 40, { text: '按钮二' }, null, 'btn-2'))
+    const longBody = Array.from({ length: 30 }, (_, index) => `第 ${index + 1} 段正文，用于制造可滚动高度。`).join('\n\n')
+    return {
+      meta: { title: 'E2E 批注计数', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [
+        { id: 'sec-1', title: '第一章', pageIds: ['pg-1'], markdown: '## 第一章\n\n短正文。' },
+        { id: 'sec-2', title: '第二章', pageIds: ['pg-2'], markdown: `## 第二章\n\n${longBody}` },
+      ],
+      prototype: { startPageId: 'pg-1', pages: [first, second] },
+      annotations: [
+        { id: 'a1', targetId: 'btn-1', category: 'issue', severity: 'major', status: 'open', text: '第一页元素批注' },
+        { id: 'a2', targetId: 'btn-2', category: 'issue', severity: 'minor', status: 'open', text: '第二页元素批注' },
+        { id: 'a3', targetId: 'sec-2', category: 'todo', severity: 'minor', status: 'open', text: '第二章文档批注' },
+        { id: 'a4', targetId: 'pg-2', category: 'confirm', severity: 'minor', status: 'open', text: '第二页页面批注' },
+      ],
+    }
+  })
+
+  const counts = () => browser.evaluate(`(() => ({
+    visible: document.querySelector('.anno-visible').textContent,
+    total: document.querySelector('.anno-total').textContent,
+  }))()`)
+
+  // 原型视图：起始页 1 条可见 / 原型批注共 3 条（不含文档批注）
+  assert.deepEqual(await counts(), { visible: '1', total: '3' })
+
+  // 文档视图：文档批注 1 / 1
+  await browser.evaluate('document.querySelector(\'[data-view-btn="doc"]\').click()')
+  assert.deepEqual(await counts(), { visible: '1', total: '1' })
+
+  // 点击文档批注：章节标题滚到视口顶部，大纲同步高亮
+  await browser.evaluate('document.querySelector(\'.annos [data-anno-target="sec-2"]\').click()')
+  await waitFor(async () => await browser.evaluate('document.querySelector(".outline a.active") !== null'))
+  const landed = await browser.evaluate(`
+    (() => {
+      const section = document.getElementById('sec-2');
+      const viewDoc = document.querySelector('.view-doc');
+      const scroller = viewDoc.scrollHeight > viewDoc.clientHeight + 1 ? viewDoc : null;
+      const active = document.querySelector('.outline a.active');
+      return {
+        headingTop: Math.round(section.querySelector('h2').getBoundingClientRect().top),
+        baseTop: Math.round(scroller ? scroller.getBoundingClientRect().top : 0),
+        active: active ? active.getAttribute('href') : '',
+      };
+    })()
+  `)
+  const offset = landed.headingTop - landed.baseTop
+  assert.ok(offset >= 0 && offset <= 90, `章节标题应落在视口顶部，实际偏移 ${offset}`)
+  assert.equal(landed.active, '#sec-2', '大纲应高亮目标章节')
+
+  // 页面级批注：切到目标页并高亮整页
+  await browser.evaluate('document.querySelector(\'[data-view-btn="proto"]\').click()')
+  await browser.evaluate('document.querySelector(\'[data-goto="pg-2"]\').click()')
+  await browser.evaluate('document.querySelector(\'.annos [data-anno-target="pg-2"]\').click()')
+  const pageJump = await browser.evaluate(`
+    (() => {
+      const page = document.querySelector('[data-page="pg-2"]');
+      return {
+        active: [...document.querySelectorAll('.proto-page.active')].map((p) => p.getAttribute('data-page')),
+        flash: page.classList.contains('anno-hl'),
+      };
+    })()
+  `)
+  assert.ok(pageJump.active.includes('pg-2'), '页面批注应定位到目标页')
+  assert.equal(pageJump.flash, true, '页面批注应高亮目标页')
+})
+
+test('E2E：hash 深链直达页面 / 章节，重置回到起始页', { skip: SKIP }, async (t) => {
+  const { browser, url } = await openApp(t, async () => {
+    const { model, el } = await catalogFor()
+    const home = model.defaultPage({ id: 'home', name: '首页' })
+    const second = model.defaultPage({ id: 'second', name: '第二页' })
+    home.elements.push(el('comp-button', 40, 40, { text: '去第二页' }, { type: 'page', pageId: 'second' }, 'go-second'))
+    second.elements.push(el('comp-button', 40, 40, { text: '返回' }, { type: 'back' }, 'back-home'))
+    return {
+      meta: { title: 'E2E 深链', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [{ id: 'sec-1', title: '第一章', pageIds: ['home'], markdown: '## 第一章\n\n正文。' }],
+      prototype: { startPageId: 'home', pages: [home, second] },
+      annotations: [],
+    }
+  })
+  const activePage = () => browser.evaluate('(document.querySelector(".proto-page.active") || {}).getAttribute ? document.querySelector(".proto-page.active").getAttribute("data-page") : ""')
+
+  // 页面深链
+  await browser.goto(`${url}#second`)
+  await waitFor(async () => (await activePage()) === 'second')
+  assert.equal(await activePage(), 'second', 'hash 应直达目标页面')
+
+  // 章节深链切到文档视图并高亮目录
+  await browser.goto(`${url}#sec-1`)
+  await waitFor(async () => await browser.evaluate('document.querySelector(".layout").getAttribute("data-view") === "doc"'))
+  assert.equal(await browser.evaluate('document.querySelector(".layout").getAttribute("data-view")'), 'doc')
+  assert.equal(await browser.evaluate('(document.querySelector(".outline a.active") || {}).getAttribute ? document.querySelector(".outline a.active").getAttribute("href") : ""'), '#sec-1')
+
+  // 再回到原型视图，前进后在工具栏点重置
+  await browser.goto(`${url}`)
+  await browser.clickAt('#go-second')
+  assert.equal(await activePage(), 'second')
+  await browser.clickAt('[data-proto-reset]')
+  assert.equal(await activePage(), 'home', '重置应回到起始页')
+})
+
+test('E2E：?preview 自动进入全屏样式，可退出恢复', { skip: SKIP }, async (t) => {
+  const { browser, url } = await openApp(t, async () => {
+    const { model } = await catalogFor()
+    const page = model.defaultPage({ id: 'only', name: '唯一页' })
+    return {
+      meta: { title: 'E2E 全屏', version: '1.0.0', updatedAt: new Date().toISOString() },
+      sections: [],
+      prototype: { startPageId: 'only', pages: [page] },
+      annotations: [],
+    }
+  })
+
+  await browser.goto(`${url}?preview`)
+  const entered = await browser.evaluate(`(() => ({
+    fs: document.getElementById('proto').classList.contains('proto-fs'),
+    exitHidden: document.querySelector('[data-proto-fs-exit]').hidden,
+    button: document.getElementById('btn-fullscreen').textContent,
+  }))()`)
+  assert.deepEqual(entered, { fs: true, exitHidden: false, button: '退出全屏' })
+
+  await browser.clickAt('[data-proto-fs-exit]')
+  const exited = await browser.evaluate(`(() => ({
+    fs: document.getElementById('proto').classList.contains('proto-fs'),
+    button: document.getElementById('btn-fullscreen').textContent,
+  }))()`)
+  assert.deepEqual(exited, { fs: false, button: '全屏预览' })
+})
+
 test('E2E：移动端分辨率按比例适配且不横向溢出', { skip: SKIP }, async (t) => {
   const { browser } = await openApp(t, async () => {
     const { model, el } = await catalogFor()

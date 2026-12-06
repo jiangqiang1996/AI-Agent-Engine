@@ -128,6 +128,28 @@ test('checkRender：未知部件、越界、悬空跳转、热区越界', async 
   )
 })
 
+test('checkRender：文字元素互相遮挡报 element-overlap，同组 / 无文字 / 整页框架不算', async () => {
+  const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog-overlap') })
+  const spec = makeSkeleton()
+  const page = spec.prototype.pages[0]
+  page.width = 600
+  page.height = 400
+  page.elements.push({ id: 'a', kind: 'catalog', catalogId: 'comp-kpi', x: 0, y: 0, w: 120, h: 50, props: { label: 'A', value: '1' } })
+  page.elements.push({ id: 'b', kind: 'catalog', catalogId: 'comp-kpi', x: 20, y: 20, w: 120, h: 50, props: { label: 'B', value: '2' } })
+  // 同一 groupId：有意叠放的组合件
+  page.elements.push({ id: 'g1', kind: 'catalog', catalogId: 'comp-kpi', x: 300, y: 0, w: 100, h: 40, props: { label: 'G1', value: '1' }, groupId: 'grp' })
+  page.elements.push({ id: 'g2', kind: 'catalog', catalogId: 'comp-kpi', x: 320, y: 10, w: 100, h: 40, props: { label: 'G2', value: '2' }, groupId: 'grp' })
+  // 整页框架（后台外壳）允许被内容叠放
+  page.elements.push({ id: 'shell', kind: 'catalog', catalogId: 'screen-shell', x: 0, y: 0, w: 600, h: 400, props: {} })
+  // 无文字装饰只做底衬
+  page.elements.push({ id: 'bg', kind: 'catalog', catalogId: 'comp-divider', x: 0, y: 200, w: 200, h: 100, props: {} })
+  page.elements.push({ id: 'txt', kind: 'catalog', catalogId: 'comp-kpi', x: 10, y: 210, w: 100, h: 40, props: { label: 'T', value: '3' } })
+
+  const overlaps = checkRender(spec, catalog.entries).problems.filter((problem) => problem.kind === 'element-overlap')
+  assert.equal(overlaps.length, 1)
+  assert.match(overlaps[0].detail, /a\(comp-kpi\) 与 b\(comp-kpi\)/)
+})
+
 test('renderStaticHtml：自包含、视图切换、弹层与批注按锚点派生', async () => {
   const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog-4') })
   const def = catalog.entries.get('chart-line')
@@ -161,6 +183,86 @@ test('renderStaticHtml：自包含、视图切换、弹层与批注按锚点派�
   assert.ok(!html.includes('data-anno-jump'), '批注锚点属性已统一为 data-anno-target')
 })
 
+test('renderStaticHtml：批注按作用域独立统计（原型视图不算文档批注）', () => {
+  const spec = makeSkeleton()
+  const page = spec.prototype.pages[0]
+  const other = defaultPage({ id: 'page-2', name: '第二页' })
+  page.elements.push({ id: 'el-1', kind: 'catalog', catalogId: 'comp-button', x: 0, y: 0, w: 100, h: 40, props: {} })
+  other.elements.push({ id: 'el-2', kind: 'catalog', catalogId: 'comp-button', x: 0, y: 0, w: 100, h: 40, props: {} })
+  spec.prototype.pages.push(other)
+  spec.annotations = [
+    { id: 'p1', targetId: 'el-1', category: 'issue', severity: 'major', status: 'open', text: '原型批注 1' },
+    { id: 'p2', targetId: 'el-2', category: 'issue', severity: 'minor', status: 'open', text: '原型批注 2' },
+    { id: 'd1', targetId: spec.sections[0].id, category: 'todo', severity: 'minor', status: 'open', text: '文档批注' },
+  ]
+  const html = renderStaticHtml(spec)
+  assert.ok(html.includes('data-proto-total="2" data-doc-total="1"'), '批注列应带分作用域总数')
+  assert.ok(html.includes('<span class="anno-visible">1</span> / <span class="anno-total">2</span>'), '起始页可见原型批注 1 / 原型总数 2')
+  assert.ok(html.includes('class="outline"'), '文档大纲应始终渲染')
+})
+
+test('renderStaticHtml：批注图钉按严重度取首条、计数正确，卡片带作用域 / 状态 / 回复', () => {
+  const spec = makeSkeleton()
+  const page = spec.prototype.pages[0]
+  page.elements.push({ id: 'el-1', kind: 'catalog', catalogId: 'comp-button', x: 0, y: 0, w: 100, h: 40, props: {} })
+  spec.annotations = [
+    { id: 'a1', targetId: spec.sections[0].id, category: 'todo', severity: 'blocker', status: 'resolved', text: '章节问题', author: '产品' },
+    { id: 'a2', targetId: 'el-1', category: 'issue', severity: 'minor', status: 'open', text: '次要问题' },
+    { id: 'a3', targetId: 'el-1', category: 'issue', severity: 'major', status: 'open', text: '主要问题', replies: [{ id: 'r1', author: '开发', createdAt: '2026-01-02T03:04', text: '已确认' }] },
+    { id: 'a4', targetId: page.id, category: 'confirm', severity: 'major', status: 'wontfix', text: '页面问题' },
+  ]
+  const html = renderStaticHtml(spec)
+  // 元素上两条批注：图钉数字 2，颜色按最高严重度 major，title 取 major 那条
+  assert.match(html, /<span class="pin pin-major" title="主要问题">2<\/span>/)
+  // 页面图钉与章节图钉各自 1 条
+  assert.match(html, /<span class="pin pin-blocker" title="章节问题">1<\/span>/)
+  assert.match(html, /<span class="pin pin-major" title="页面问题">1<\/span>/)
+  // 卡片：作用域派生、状态样式、锚点标签、回复
+  assert.match(html, /class="anno anno-blocker" data-anno-kind="document"/)
+  assert.equal((html.match(/class="anno anno-(major|minor)" data-anno-kind="prototype"/g) || []).length, 3)
+  assert.ok(html.includes('<span class="scope">文档</span>'))
+  assert.ok(html.includes('<span class="scope">原型</span>'))
+  assert.ok(html.includes('class="status status-resolved"'))
+  assert.ok(html.includes('class="status status-wontfix"'))
+  assert.ok(html.includes('锚点：概述'))
+  assert.ok(html.includes('<li class="reply"><span class="reply-meta">开发 · 2026-01-02T03:04</span>已确认</li>'))
+})
+
+test('renderStaticHtml：弹窗 / 抽屉页带叠加标记与设计尺寸，章节只链接存在的原型页', () => {
+  const spec = makeSkeleton()
+  const base = spec.prototype.pages[0]
+  const modal = defaultPage({ id: 'p-modal', name: '弹窗', present: 'modal', width: 480, height: 320 })
+  const drawer = defaultPage({ id: 'p-drawer', name: '抽屉', present: 'drawer-right', width: 420, height: 800 })
+  spec.prototype.pages.push(modal, drawer)
+  spec.sections[0].pageIds = [base.id, 'p-missing']
+  const html = renderStaticHtml(spec)
+  assert.ok(html.includes('data-present="modal" data-theme="light" data-overlay="true" data-w="480" data-h="320"'))
+  assert.ok(html.includes('data-present="drawer-right" data-theme="light" data-overlay="true" data-w="420" data-h="800"'))
+  assert.ok(html.includes('width:480px;height:320px;'), '弹窗按设计尺寸')
+  assert.ok(html.includes('width:420px;'), '抽屉只锁宽度')
+  assert.equal((html.match(/class="sec-page-link"/g) || []).length, 1, '不存在的页面不渲染入口')
+  assert.ok(html.includes(`data-goto="${base.id}"`))
+  assert.ok(!html.includes('data-goto="p-missing"'))
+})
+
+test('renderStaticHtml：空规格不渲染视图切换、批注列与运行时', () => {
+  const html = renderStaticHtml({})
+  assert.ok(!html.includes('<div class="viewbar"'))
+  assert.ok(!html.includes('<aside'))
+  assert.ok(html.includes('data-view="doc"'))
+  assert.ok(!html.includes('runPrototype'), '没有原型也没有章节时不需要运行时')
+  assert.ok(html.includes('id="spec-data"'))
+})
+
+test('renderStaticHtml：只有文档时仍带运行时（目录高亮），且没有视图切换', () => {
+  const spec = makeSkeleton()
+  spec.prototype.pages = []
+  spec.prototype.startPageId = null
+  const html = renderStaticHtml(spec)
+  assert.ok(!html.includes('<div class="viewbar"'))
+  assert.ok(html.includes('function runPrototype'), '文档目录需要运行时做高亮')
+})
+
 test('renderStaticHtml：仅文档时无视图切换，默认文档视图', () => {
   const spec = makeSkeleton()
   spec.prototype.pages = []
@@ -187,7 +289,7 @@ test('导出页外壳：有批注时保留批注列', () => {
   spec.annotations = [{ id: 'a1', targetId: spec.sections[0].id, category: 'todo', severity: 'minor', status: 'open', text: '章节批注' }]
   const html = renderStaticHtml(spec)
   assert.ok(html.includes('class="layout has-viewbar has-annos" data-view="proto"'))
-  assert.ok(html.includes('<aside class="annos">'))
+  assert.ok(html.includes('<aside class="annos"'), '有批注时应渲染批注面板')
 })
 
 test('导出页运行时是真实可编译函数，自动预览不触发真实全屏', () => {
@@ -197,6 +299,9 @@ test('导出页运行时是真实可编译函数，自动预览不触发真实�
   assert.match(source, /if \(!gesture\) return/)
   assert.match(source, /location\.search\.indexOf\('preview'\) >= 0/)
   assert.match(source, /data-anno-target/)
+  assert.match(source, /data-proto-total/, '批注计数应读分作用域总数')
+  assert.match(source, /function scrollToSection/, '章节跳转应定位标题并高亮目录')
+  assert.match(source, /setActiveSection/, '文档目录应跟随滚动高亮')
 })
 
 test('jsonForScript 转义 < 与行分隔符', () => {

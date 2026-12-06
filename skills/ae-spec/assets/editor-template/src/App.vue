@@ -28,7 +28,7 @@ import { newSection, sectionTitleOf } from './document.js'
 import {
   cycleSelection, isWholeGroupSelected, marqueeSelection, selectAll, selectSingle, selectedElements,
 } from './selection.js'
-import { rectsIntersect } from './geometry.js'
+import { findFreeSpot, rectsIntersect } from './geometry.js'
 
 const {
   spec, pages, status, dirty, canUndo, canRedo,
@@ -443,19 +443,27 @@ function replyAnnotation(id, text) {
 }
 
 /* ---------------- 元素增删改 ---------------- */
-function addCatalogElement(id, x, y) {
+function addCatalogElement(id, x, y, options = {}) {
   const entry = catalog.entryOf(id)
   if (!entry || !page.value) return
   const w = Math.max(40, Number(entry.size?.w) || 180)
   const h = Math.max(24, Number(entry.size?.h) || 90)
   const pw = Number(page.value.width) || 1440
   const ph = Number(page.value.height) || 900
+  let px = clamp(Math.round(x), 0, Math.max(0, pw - w))
+  let py = clamp(Math.round(y), 0, Math.max(0, ph - h))
+  // 点击添加没有明确落点，自动避开已有元素；拖放尊重用户位置
+  if (options.avoidOverlap) {
+    const spot = findFreeSpot({ x: px, y: py, w, h }, elements.value, page.value)
+    px = spot.x
+    py = spot.y
+  }
   const el = {
     id: newId(),
     kind: 'catalog',
     catalogId: id,
-    x: clamp(Math.round(x), 0, Math.max(0, pw - w)),
-    y: clamp(Math.round(y), 0, Math.max(0, ph - h)),
+    x: px,
+    y: py,
     w,
     h,
     props: JSON.parse(JSON.stringify(entry.def?.defaultProps || entry.defaultProps || {})),
@@ -465,12 +473,12 @@ function addCatalogElement(id, x, y) {
   setStatus(`已添加 ${entry.name || id}`)
 }
 
-/** 点击组件库：落到画布中心 */
+/** 点击组件库：落到画布中心，并避开已有元素 */
 function addAtCenter(id) {
   const stage = stageRef.value
   if (!stage) return
   const rect = stage.getBoundingClientRect()
-  addCatalogElement(id, rect.width / 2 / zoom.value - 90, rect.height / 2 / zoom.value - 60)
+  addCatalogElement(id, rect.width / 2 / zoom.value - 90, rect.height / 2 / zoom.value - 60, { avoidOverlap: true })
 }
 
 /** 拖放：落到指针位置 */
@@ -492,7 +500,8 @@ async function onUpload(file) {
     const data = await res.json()
     if (!data.ok) throw new Error(data.error || '上传失败')
     const dataUrl = await resolveSrc(data.src)
-    const el = { id: newId(), kind: 'image', x: 40, y: 40, w: 240, h: 160, src: data.src, alt: file.name, fit: 'cover' }
+    const spot = findFreeSpot({ x: 40, y: 40, w: 240, h: 160 }, elements.value, page.value)
+    const el = { id: newId(), kind: 'image', x: spot.x, y: spot.y, w: 240, h: 160, src: data.src, alt: file.name, fit: 'cover' }
     imageUrls.value = { ...imageUrls.value, [el.id]: dataUrl }
     insertElements(page.value.id, [el])
     selectedIds.value = [el.id]

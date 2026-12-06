@@ -40,6 +40,8 @@
    文档**只写**意图、规则、数据、权限与验收，**不写**字号/颜色/宽高/间距/对齐/摆放等原型能展示的视觉细节。
 3. **画多页面原型**：在 `prototype.pages` 建页面（`startPageId` 为起始页），用 `catalogId` 元素铺内容；
    列表页优先用 `screen-crud`、整页优先用 `screen-shell` 起手。缺组件时用 `scripts/spec.mjs component` 生成本期组件。
+   布局按带状分区累加坐标（同带同 `y`，下一带 = 上一带最大底边 + 12–16px；同带 `x` = 前一元素右边 + 间距），
+   `w/h` 不小于条目默认尺寸；同页文字元素不得重叠，确实要叠放的组合件放进同一 `groupId`。
 4. **接交互**：所有按钮都用 `element.link`（`page`/`back`/`close`）；目标页的 `present`
    （`page`/`modal`/`drawer-right`/`drawer-left`）决定点开后是换页、弹窗还是抽屉。组件内行内按钮用 `element.hotspots`。
 5. **按需绑定章节与页面**：章节对应的页面写进 `pageIds`；独立章节（背景、术语、非功能、接口说明）不写。
@@ -49,7 +51,7 @@
    原型、文档、批注都能在浏览器里直接改，改动实时落 `docs/*.md` 与 `spec.json`。
 9. **落批注与处理**：读取 `spec.json` 的 `annotations`，按 `references/annotation-rules.md` 的严重度顺序
    逐条给出「采纳 / 驳回 / 待确认」并回写 `status`；`blocker`/`major` 必须闭环。
-10. **检查**：`npm run check` 只读验证渲染、跳转目标、越界、素材与一致性；有问题先修复再重跑。
+10. **检查**：`npm run check` 只读验证渲染、跳转目标、越界、重叠、素材与一致性；有问题先修复再重跑。
 11. **构建与交付**：`npm run build` 产出 `dist/spec.html`（自包含、双击可开）与 `dist/spec.json`；
     需要打包时在项目根执行 `scripts/spec.mjs bundle --date <date> --name <name>`。
     构建会先跑同一套检查，检查未通过时不写任何产物。

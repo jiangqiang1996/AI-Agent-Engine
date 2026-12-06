@@ -485,6 +485,20 @@ test('geometry：包围盒与页面约束', () => {
   )
 })
 
+test('geometry：新增元素自动避开已有元素', () => {
+  const page = { width: 400, height: 300 }
+  const obstacle = { x: 100, y: 100, w: 100, h: 60 }
+  const spot = geometry.findFreeSpot({ x: 110, y: 110, w: 80, h: 40 }, [obstacle], page)
+  assert.equal(geometry.rectsIntersect(spot, obstacle), false, '落点不应与已有元素相交')
+  assert.ok(spot.y >= 172 || spot.x >= 212, '应移动到障碍物的下方或右侧')
+  assert.deepEqual(geometry.findFreeSpot({ x: 30, y: 20, w: 80, h: 40 }, [], page), { x: 30, y: 20, w: 80, h: 40 })
+  assert.deepEqual(
+    geometry.findFreeSpot({ x: 390, y: 290, w: 80, h: 40 }, [], page),
+    { x: 320, y: 260, w: 80, h: 40 },
+    '期望位置越界时先夹回页面',
+  )
+})
+
 test('geometry：缩放手柄拖出页面时夹住移动边，固定边不动', () => {
   const page = { width: 600, height: 400 }
   // 右下角拖出页面：起点不变，宽高截到页面边界

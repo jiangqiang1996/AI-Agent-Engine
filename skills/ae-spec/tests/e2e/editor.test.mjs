@@ -61,6 +61,25 @@ async function prepareEditor() {
   return { project, info }
 }
 
+/**
+ * 轮询等待 spec.json 落到期望状态。
+ * 自动保存有 600ms 防抖，固定 sleep 在慢机器 / 并行跑测试时会偶发读早，这里只等结果不猜时间。
+ */
+async function waitSaved(specPath, predicate, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs
+  let last = null
+  while (Date.now() < deadline) {
+    try {
+      last = JSON.parse(readFileSync(specPath, 'utf8'))
+    } catch {
+      last = null
+    }
+    if (last && predicate(last)) return last
+    await new Promise((done) => setTimeout(done, 100))
+  }
+  return last
+}
+
 test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, timeout: 240000 }, async (t) => {
   // 前置：npm 可用（E2E 需要真实安装依赖）
   const npmCheck = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['--version'], {
@@ -160,9 +179,8 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
       })()
     `)
     assert.equal(edited, true, '应能找到可就地编辑的字段')
-    await new Promise((done) => setTimeout(done, 1500))
-
-    const saved = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
+    const saved = await waitSaved(info.workspace.specPath, (data) =>
+      (data.prototype?.pages?.[0]?.elements || []).some((el) => el.catalogId === 'comp-card' && el.props?.title === 'E2E 改写的标题'))
     const savedEl = saved.prototype.pages[0].elements.find((el) => el.catalogId === 'comp-card')
     assert.equal(savedEl.props.title, 'E2E 改写的标题', '就地改字应实时写回 spec.json')
 
@@ -178,8 +196,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
       })()
     `)
     assert.equal(bgChanged.ok, true, `应能找到底色选择器：${JSON.stringify(bgChanged)}`)
-    await new Promise((done) => setTimeout(done, 1500))
-    const savedBg = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
+    const savedBg = await waitSaved(info.workspace.specPath, (data) => data.prototype?.pages?.[0]?.bg === 'blue')
     assert.equal(savedBg.prototype.pages[0].bg, 'blue', '切换底色应写入 spec.json')
     assert.equal(savedBg.prototype.pages[0].theme, 'dark', '深色底应同步 theme')
 
@@ -210,8 +227,8 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
       })()
     `)
     assert.equal(changedSize, true, '属性面板应有字号输入')
-    await new Promise((done) => setTimeout(done, 1500))
-    const savedStyle = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
+    const savedStyle = await waitSaved(info.workspace.specPath, (data) =>
+      (data.prototype?.pages?.[0]?.elements || []).some((el) => el.textStyles && Object.values(el.textStyles).some((style) => style?.fs === 26)))
     const styledEl = savedStyle.prototype.pages[0].elements.find((el) => el.textStyles && Object.keys(el.textStyles).length)
     assert.ok(styledEl, '文字样式应写入 spec.json')
     assert.equal(Object.values(styledEl.textStyles)[0].fs, 26, '字号覆盖应持久化')

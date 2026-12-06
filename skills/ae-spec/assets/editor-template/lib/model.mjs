@@ -369,7 +369,8 @@ export function buildAnnotations(spec) {
  * ------------------------------------------------------------------ */
 
 /**
- * 渲染自检：目录元素可渲染且非空、无未知部件、图片有地址、元素与热区不越界、跳转目标存在。
+ * 渲染自检：目录元素可渲染且非空、无未知部件、图片有地址、元素与热区不越界、跳转目标存在、
+ * 文字元素互不重叠（避免文字互相遮挡）。
  * @returns {{pages:number,elements:number,problems:Array<{pageId:string,elementId:string,kind:string,detail:string}>}}
  */
 export function checkRender(spec, catalog) {
@@ -382,8 +383,10 @@ export function checkRender(spec, catalog) {
   for (const page of pages) {
     const pageW = Number(page.width) || 0
     const pageH = Number(page.height) || 0
+    const boxes = []
     for (const el of Array.isArray(page.elements) ? page.elements : []) {
       elements += 1
+      let rendered = ''
       if (el.kind === 'catalog') {
         const def = entries && entries.get ? entries.get(el.catalogId) : null
         if (!def) {
@@ -396,18 +399,29 @@ export function checkRender(spec, catalog) {
               theme: pageTheme(page),
               bg: pageBackground(page),
             })
-            if (!out || !String(out).trim()) problems.push({ pageId: page.id, elementId: el.id, kind: 'empty-render', detail: el.catalogId })
+            rendered = String(out == null ? '' : out)
+            if (!rendered.trim()) problems.push({ pageId: page.id, elementId: el.id, kind: 'empty-render', detail: el.catalogId })
           } catch (error) {
             problems.push({ pageId: page.id, elementId: el.id, kind: 'render-error', detail: `${el.catalogId}: ${error.message}` })
           }
         }
-      } else if (el.kind === 'image' && !el.src) {
-        problems.push({ pageId: page.id, elementId: el.id, kind: 'image-empty', detail: el.alt || '' })
+      } else if (el.kind === 'image') {
+        if (!el.src) {
+          rendered = el.alt || '图片占位'
+          problems.push({ pageId: page.id, elementId: el.id, kind: 'image-empty', detail: el.alt || '' })
+        }
       }
       const x = Number(el.x) || 0
       const y = Number(el.y) || 0
       const w = Number(el.w) || 0
       const h = Number(el.h) || 0
+      boxes.push({
+        id: el.id,
+        label: el.catalogId || el.kind || 'element',
+        groupId: el.groupId || '',
+        x, y, w, h,
+        hasText: visibleText(rendered) !== '',
+      })
       if (el.link && el.link.type === 'page' && el.link.pageId && !pageIds.has(el.link.pageId)) {
         problems.push({ pageId: page.id, elementId: el.id, kind: 'dangling-link', detail: `跳转目标页面不存在：${el.link.pageId}` })
       }
@@ -427,8 +441,54 @@ export function checkRender(spec, catalog) {
         problems.push({ pageId: page.id, elementId: el.id, kind: 'out-of-bounds', detail: `${x},${y} ${w}×${h} 超出 ${pageW}×${pageH}` })
       }
     }
+    problems.push(...overlapProblems(page.id, boxes, pageW, pageH))
   }
   return { pages: pages.length, elements, problems }
+}
+
+/** 渲染结果里的可见文字（去标签与实体），用于判断元素是否承载文字 */
+function visibleText(html) {
+  return String(html == null ? '' : html)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&[#a-z0-9]+;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** 整页框架（外壳 / 背景图）允许被内容元素叠放 */
+function isPageFrame(box, pageW, pageH) {
+  if (!pageW || !pageH) return false
+  return box.w * box.h >= pageW * pageH * 0.8
+}
+
+/**
+ * 同一页里两组文字元素互相遮挡即为布局缺陷：
+ * - 无文字元素（背景、分割线、箭头、纯图形）只做底衬，不参与判定；
+ * - 整页框架（后台外壳、整页背景图）允许被内容叠放；
+ * - 同一 groupId 的元素视为有意叠放（徽标、角标等组合件）；
+ * - 相交不足 4×4 视为贴边，不报。
+ */
+function overlapProblems(pageId, boxes, pageW, pageH) {
+  const problems = []
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i]
+      const b = boxes[j]
+      if (!a.hasText || !b.hasText) continue
+      if (a.groupId && a.groupId === b.groupId) continue
+      if (isPageFrame(a, pageW, pageH) || isPageFrame(b, pageW, pageH)) continue
+      const iw = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+      const ih = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+      if (iw < 4 || ih < 4) continue
+      problems.push({
+        pageId,
+        elementId: a.id,
+        kind: 'element-overlap',
+        detail: `${a.id}(${a.label}) 与 ${b.id}(${b.label}) 重叠 ${Math.round(iw)}×${Math.round(ih)}，文字会互相遮挡`,
+      })
+    }
+  }
+  return problems
 }
 
 /**

@@ -116,6 +116,59 @@ export function clampToPage(bounds, page) {
 }
 
 /**
+ * 在页面里找一个不与现有元素重叠的落点（新增元素时使用）。
+ *
+ * 先试期望位置；被占用时，从「现有元素的下方 / 右侧 / 原点」组合出的候选点里，
+ * 选离期望位置最近且完全放得进页面的一个。找不到时返回期望位置（夹在页面内）。
+ */
+export function findFreeSpot(bounds, obstacles, page, options = {}) {
+  const gap = Math.max(0, Number(options.gap) || 12)
+  const wanted = clampToPage({
+    x: Number(bounds && bounds.x) || 0,
+    y: Number(bounds && bounds.y) || 0,
+    w: Math.max(1, Number(bounds && bounds.w) || 1),
+    h: Math.max(1, Number(bounds && bounds.h) || 1),
+  }, page)
+  const list = (Array.isArray(obstacles) ? obstacles : []).filter(Boolean)
+  const free = (rect) => !list.some((item) => {
+    const ox = Number(item.x) || 0
+    const oy = Number(item.y) || 0
+    const ow = Number(item.w) || 0
+    const oh = Number(item.h) || 0
+    return rect.x < ox + ow + gap
+      && rect.x + rect.w + gap > ox
+      && rect.y < oy + oh + gap
+      && rect.y + rect.h + gap > oy
+  })
+  if (free(wanted)) return wanted
+
+  const xs = new Set([wanted.x, 0])
+  const ys = new Set([wanted.y, 0])
+  for (const item of list) {
+    const ox = Number(item.x) || 0
+    const oy = Number(item.y) || 0
+    xs.add(ox)
+    xs.add(ox + (Number(item.w) || 0) + gap)
+    ys.add(oy)
+    ys.add(oy + (Number(item.h) || 0) + gap)
+  }
+  const candidates = []
+  for (const y of ys) {
+    for (const x of xs) {
+      const rect = clampToPage({ x, y, w: wanted.w, h: wanted.h }, page)
+      if (rect.x !== x || rect.y !== y) continue
+      if (free(rect)) candidates.push(rect)
+    }
+  }
+  candidates.sort((a, b) => {
+    const da = (a.x - wanted.x) ** 2 + (a.y - wanted.y) ** 2
+    const db = (b.x - wanted.x) ** 2 + (b.y - wanted.y) ** 2
+    return da - db
+  })
+  return candidates[0] || wanted
+}
+
+/**
  * 缩放手柄拖出的矩形限制在页面内：夹住正在移动的边，固定边保持不动。
  * 例如拖右下角超出页面时只截短宽高；拖左上角超出时把起点推到 0 并缩减尺寸。
  */
