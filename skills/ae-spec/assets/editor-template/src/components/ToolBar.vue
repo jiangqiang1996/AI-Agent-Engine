@@ -1,9 +1,11 @@
 <script setup>
 /**
  * 顶部工具栏：两行布局。
- *   第一行：品牌 + 页面页签（横向滚动，页面再多也不挤）+ 状态；
- *   第二行：编辑与导出操作。
- * 页面页签使用横向滚动而不是换行，避免页面数量多时把工具栏挤成多行、遮挡画布。
+ *   第一行：品牌 + 视图切换 + 页面页签（仅原型视图）+ 状态；
+ *   第二行：按视图分流的操作。
+ *
+ * 文档视图只保留「撤销 / 重做 / 保存 / 导出 / 快捷键」；页面页签、呈现、底色、分辨率、画布操作
+ * 只对原型视图有意义，切到文档视图时隐藏，避免点了没有对应对象的无效按钮。
  */
 import { computed } from 'vue'
 import { PAGE_BACKGROUNDS, PAGE_PRESENTS, PAGE_PRESETS, presetOf } from '../constants.js'
@@ -31,9 +33,10 @@ const emit = defineEmits([
   'zoom-in', 'zoom-out', 'fit', 'zoom-set',
   'undo', 'redo', 'group', 'ungroup', 'copy-page', 'paste-page', 'copy', 'cut', 'paste',
   'toggle-help', 'save', 'view-change',
-  'export-bundle', 'export-html', 'export-png', 'export-svg',
+  'export-bundle', 'export-png', 'export-svg',
 ])
 
+const isPrototype = computed(() => props.view === 'prototype')
 const preset = computed(() => presetOf(props.page))
 
 const bgKey = computed(() => {
@@ -70,25 +73,26 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
         <button :class="['view-btn', { active: view === 'document' }]" @click="emit('view-change', 'document')">文档</button>
       </div>
 
-      <span class="sep" />
-
-      <div class="pages" title="页面页签（可横向滚动）">
-        <span v-for="p in pages" :key="p.id" :class="['page-tab', { active: p.id === page?.id }]">
-          <button
-            class="page-name"
-            title="单击切换，双击重命名"
-            @click="emit('select-page', p.id)"
-            @dblclick="emit('rename-page', p.id)"
-          >
-            {{ p.name || p.id }}
-          </button>
-          <button class="page-del" title="删除页面" @click="emit('remove-page', p.id)">×</button>
-        </span>
-        <button class="page-add" title="新增页面" @click="emit('add-page')">＋ 页面</button>
-      </div>
+      <template v-if="isPrototype">
+        <span class="sep" />
+        <div class="pages" title="页面页签（可横向滚动）">
+          <span v-for="p in pages" :key="p.id" :class="['page-tab', { active: p.id === page?.id }]">
+            <button
+              class="page-name"
+              title="单击切换，双击重命名"
+              @click="emit('select-page', p.id)"
+              @dblclick="emit('rename-page', p.id)"
+            >
+              {{ p.name || p.id }}
+            </button>
+            <button class="page-del" title="删除页面" @click="emit('remove-page', p.id)">×</button>
+          </span>
+          <button class="page-add" title="新增页面" @click="emit('add-page')">＋ 页面</button>
+        </div>
+      </template>
 
       <span class="status">
-        <em v-if="selectionCount" class="selection-count">已选 {{ selectionCount }}</em>
+        <em v-if="isPrototype && selectionCount" class="selection-count">已选 {{ selectionCount }}</em>
         {{ status }}<em v-if="dirty" class="dirty">•</em>
       </span>
     </div>
@@ -99,101 +103,104 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
         <button :disabled="!canRedo" :title="redoLabel" @click="emit('redo')">↷ 重做</button>
       </div>
 
-      <div class="btn-group" role="group" aria-label="组合">
-        <button
-          :disabled="!canGroup"
-          :title="`组合选中元素（${shortcutLabel(ACTIONS.GROUP, platform)}）`"
-          @click="emit('group')"
+      <template v-if="isPrototype">
+        <div class="btn-group" role="group" aria-label="组合">
+          <button
+            :disabled="!canGroup"
+            :title="`组合选中元素（${shortcutLabel(ACTIONS.GROUP, platform)}）`"
+            @click="emit('group')"
+          >
+            组合
+          </button>
+          <button
+            :disabled="!canUngroup"
+            :title="`取消组合（${shortcutLabel(ACTIONS.UNGROUP, platform)}）`"
+            @click="emit('ungroup')"
+          >
+            取消组合
+          </button>
+        </div>
+
+        <div class="btn-group" role="group" aria-label="复制与粘贴">
+          <button
+            :disabled="!hasSelection"
+            :title="`复制选中元素（${shortcutLabel(ACTIONS.COPY, platform)}）`"
+            @click="emit('copy')"
+          >
+            复制
+          </button>
+          <button
+            :disabled="!hasSelection"
+            :title="`剪切选中元素（${shortcutLabel(ACTIONS.CUT, platform)}）`"
+            @click="emit('cut')"
+          >
+            剪切
+          </button>
+          <button :title="`粘贴（${shortcutLabel(ACTIONS.PASTE, platform)}）`" @click="emit('paste')">粘贴</button>
+        </div>
+
+        <div class="btn-group" role="group" aria-label="整页复制">
+          <button :title="`复制整个页面（${shortcutLabel(ACTIONS.COPY_PAGE, platform)}）`" @click="emit('copy-page')">
+            复制页面
+          </button>
+          <button :title="`把复制的页面粘贴为新页（${shortcutLabel(ACTIONS.PASTE_PAGE, platform)}）`" @click="emit('paste-page')">
+            粘贴页面
+          </button>
+        </div>
+
+        <select
+          :value="page?.present || 'page'"
+          title="页面呈现：整页切换，或叠加为弹窗 / 左侧抽屉 / 右侧抽屉"
+          @change="emit('present-change', $event.target.value)"
         >
-          组合
-        </button>
-        <button
-          :disabled="!canUngroup"
-          :title="`取消组合（${shortcutLabel(ACTIONS.UNGROUP, platform)}）`"
-          @click="emit('ungroup')"
+          <option v-for="(label, key) in PAGE_PRESENTS" :key="key" :value="key">{{ label }}</option>
+        </select>
+
+        <select
+          :value="bgKey"
+          title="页面底色：组件会按底色自动适配深/浅配色"
+          @change="bgKey !== '__custom' && emit('bg-change', $event.target.value)"
         >
-          取消组合
-        </button>
-      </div>
+          <option v-for="(presetValue, key) in PAGE_BACKGROUNDS" :key="key" :value="key">
+            {{ presetValue.label }}
+          </option>
+          <option v-if="bgKey === '__custom'" value="__custom" disabled>自定义 {{ page?.bg }}</option>
+        </select>
 
-      <div class="btn-group" role="group" aria-label="复制与粘贴">
-        <button
-          :disabled="!hasSelection"
-          :title="`复制选中元素（${shortcutLabel(ACTIONS.COPY, platform)}）`"
-          @click="emit('copy')"
+        <input
+          class="color-pick"
+          type="color"
+          :value="customColor"
+          title="自定义底色"
+          @input="emit('bg-change', $event.target.value)"
+        />
+
+        <select
+          :value="preset"
+          title="页面分辨率"
+          @change="emit('resolution-change', $event.target.value)"
         >
-          复制
-        </button>
-        <button
-          :disabled="!hasSelection"
-          :title="`剪切选中元素（${shortcutLabel(ACTIONS.CUT, platform)}）`"
-          @click="emit('cut')"
-        >
-          剪切
-        </button>
-        <button :title="`粘贴（${shortcutLabel(ACTIONS.PASTE, platform)}）`" @click="emit('paste')">粘贴</button>
-      </div>
+          <option v-if="!preset" value="" disabled>自定义 {{ page ? `${page.width}×${page.height}` : '' }}</option>
+          <option v-for="(value, key) in PAGE_PRESETS" :key="key" :value="key">
+            {{ value.label }}
+          </option>
+        </select>
 
-      <div class="btn-group" role="group" aria-label="整页复制">
-        <button :title="`复制整个页面（${shortcutLabel(ACTIONS.COPY_PAGE, platform)}）`" @click="emit('copy-page')">
-          复制页面
-        </button>
-        <button :title="`把复制的页面粘贴为新页（${shortcutLabel(ACTIONS.PASTE_PAGE, platform)}）`" @click="emit('paste-page')">
-          粘贴页面
-        </button>
-      </div>
-
-      <select
-        :value="page?.present || 'page'"
-        title="页面呈现：整页切换，或叠加为弹窗 / 左侧抽屉 / 右侧抽屉"
-        @change="emit('present-change', $event.target.value)"
-      >
-        <option v-for="(label, key) in PAGE_PRESENTS" :key="key" :value="key">{{ label }}</option>
-      </select>
-
-      <select
-        :value="bgKey"
-        title="页面底色：组件会按底色自动适配深/浅配色"
-        @change="emit('bg-change', $event.target.value === '__custom' ? (page?.bg || '#ffffff') : $event.target.value)"
-      >
-        <option v-for="(presetValue, key) in PAGE_BACKGROUNDS" :key="key" :value="key">
-          {{ presetValue.label }}
-        </option>
-        <option v-if="bgKey === '__custom'" value="__custom">自定义 {{ page?.bg }}</option>
-      </select>
-
-      <input
-        class="color-pick"
-        type="color"
-        :value="customColor"
-        title="自定义底色"
-        @input="emit('bg-change', $event.target.value)"
-      />
-
-      <select
-        :value="preset"
-        title="页面分辨率"
-        @change="emit('resolution-change', $event.target.value)"
-      >
-        <option v-if="!preset" value="" disabled>自定义 {{ page ? `${page.width}×${page.height}` : '' }}</option>
-        <option v-for="(value, key) in PAGE_PRESETS" :key="key" :value="key">
-          {{ value.label }}
-        </option>
-      </select>
-
-      <button title="缩小" @click="emit('zoom-out')">−</button>
-      <button title="点一下循环切换缩放档位" @click="nextZoom">{{ zoomText }}</button>
-      <button title="放大" @click="emit('zoom-in')">＋</button>
-      <button title="适应窗口" @click="emit('fit')">适应</button>
+        <button title="缩小" @click="emit('zoom-out')">−</button>
+        <button title="点一下循环切换缩放档位" @click="nextZoom">{{ zoomText }}</button>
+        <button title="放大" @click="emit('zoom-in')">＋</button>
+        <button title="适应窗口" @click="emit('fit')">适应</button>
+      </template>
 
       <button title="查看全部快捷键" @click="emit('toggle-help')">⌨ 快捷键</button>
-      <button title="立即保存到 spec.json（平时会自动保存）" @click="emit('save')">保存</button>
-      <button class="primary" title="打包成 zip：只读页面 + spec.json + 批注 + 素材" @click="emit('export-bundle')">
-        导出压缩包
+      <button title="立即保存到 docs/ 与 spec.json（平时会自动保存）" @click="emit('save')">保存</button>
+      <button class="primary" title="构建自包含只读页面并打包为 zip（双击 spec.html 即可离线查看）" @click="emit('export-bundle')">
+        导出交付包
       </button>
-      <button @click="emit('export-html')">导出 HTML</button>
-      <button @click="emit('export-png')">导出 PNG</button>
-      <button @click="emit('export-svg')">导出 SVG</button>
+      <template v-if="isPrototype">
+        <button @click="emit('export-png')">导出 PNG</button>
+        <button @click="emit('export-svg')">导出 SVG</button>
+      </template>
     </div>
   </header>
 </template>

@@ -6,7 +6,7 @@
  * 都能单独改字号 / 颜色 / 字重，导出页与画布表现一致。
  */
 
-function esc(value) {
+export function escapeHtml(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -16,10 +16,10 @@ function esc(value) {
 }
 
 function placeholder(text, color = '#9aa4b2') {
-  return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:1px dashed ${color};border-radius:6px;color:${color};font-size:12px">${esc(text)}</div>`
+  return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:1px dashed ${color};border-radius:6px;color:${color};font-size:12px">${escapeHtml(text)}</div>`
 }
 
-/** 文字覆盖 → 行内样式（与 scripts/spec-model.mjs 的 textStyleCss 保持一致） */
+/** 文字覆盖 → 行内样式（静态导出通过 lib/model.mjs 复用同一实现） */
 export function textStyleCss(style) {
   if (!style || typeof style !== 'object') return ''
   const parts = []
@@ -63,7 +63,7 @@ export function elementHtml(el, def, ctx = {}, imageUrl = '') {
   if (el.kind === 'image') {
     if (!imageUrl) return placeholder(`图片占位 ${el.alt || ''}`)
     const fit = el.fit === 'contain' ? 'contain' : 'cover'
-    return `<img src="${esc(imageUrl)}" alt="${esc(el.alt || '')}" style="width:100%;height:100%;object-fit:${fit};display:block">`
+    return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(el.alt || '')}" style="width:100%;height:100%;object-fit:${fit};display:block">`
   }
   if (!def || typeof def.render !== 'function') return placeholder(`未知目录部件 ${el.catalogId || ''}`, '#dc2626')
   try {
@@ -74,10 +74,7 @@ export function elementHtml(el, def, ctx = {}, imageUrl = '') {
   }
 }
 
-/**
- * 从渲染出的 HTML 里取出全部可编辑文字（data-prop 键 + 当前文本），
- * 供属性面板在未点选具体文字时也能逐项改样式。
- */
+/** 从渲染出的 HTML 里取出全部可编辑文字（data-prop 键 + 当前文本） */
 export function collectFields(html) {
   const out = []
   const text = String(html == null ? '' : html)

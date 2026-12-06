@@ -12,30 +12,42 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { extname, join, normalize, resolve } from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-import { browserCandidates, resolveBrowserPath } from '../../scripts/open-browser.mjs'
 
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 export { SKILL_DIR }
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
+/** 候选的 Chromium 浏览器可执行文件（仅测试基建使用） */
+export function browserCandidates(env = process.env) {
+  const win = [
+    env['PROGRAMFILES'] && join(env['PROGRAMFILES'], 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    env['PROGRAMFILES(X86)'] && join(env['PROGRAMFILES(X86)'], 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    env['LOCALAPPDATA'] && join(env['LOCALAPPDATA'], 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    env['PROGRAMFILES'] && join(env['PROGRAMFILES'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    env['PROGRAMFILES(X86)'] && join(env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    env['LOCALAPPDATA'] && join(env['LOCALAPPDATA'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  ]
+  const mac = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  ]
+  const linux = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/snap/bin/chromium']
+  return [...win, ...mac, ...linux].filter(Boolean)
+}
+
+/** 定位可用的 Chromium 浏览器；找不到返回 null */
+export function resolveBrowserPath(env = process.env, exists = existsSync) {
+  const explicit = env.AE_BROWSER || env.CHROME_PATH
+  if (explicit && exists(explicit)) return explicit
+  for (const candidate of browserCandidates(env)) {
+    if (exists(candidate)) return candidate
+  }
+  return null
 }
 
 /** 建一个干净的临时项目根 */
@@ -97,35 +109,6 @@ export function killProcessTree(child, timeoutMs = 4000) {
     }
     setTimeout(done, timeoutMs)
   })
-}
-
-/** 起一个只读静态服务，返回 { url, close } */
-export async function serveDir(dir) {
-  const server = createServer(async (req, res) => {
-    try {
-      const url = new URL(req.url || '/', 'http://127.0.0.1')
-      const rel = decodeURIComponent(url.pathname)
-      const file = join(dir, normalize(rel).replace(/^[/\\]+/, ''))
-      if (!file.startsWith(resolve(dir))) throw new Error('越界')
-      const info = await stat(file)
-      if (!info.isFile()) throw new Error('不是文件')
-      const body = await readFile(file)
-      res.writeHead(200, {
-        'content-type': MIME[extname(file).toLowerCase()] || 'application/octet-stream',
-        'cache-control': 'no-store',
-      })
-      res.end(body)
-    } catch {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-      res.end('not found')
-    }
-  })
-  await new Promise((done) => server.listen(0, '127.0.0.1', done))
-  const { port } = server.address()
-  return {
-    url: `http://127.0.0.1:${port}`,
-    close: () => new Promise((done) => server.close(done)),
-  }
 }
 
 /** 本机 Chromium 是否可用 */
@@ -319,5 +302,3 @@ async function connect(wsUrl) {
     },
   }
 }
-
-export { browserCandidates }

@@ -20,7 +20,7 @@ const annotations = await load('annotations.js')
 const documentModel = await load('document.js')
 const markdown = await load('markdown.js')
 const editorRender = await load('render.js')
-const specModel = await import(pathToFileURL(join(SKILL_DIR, 'scripts', 'spec-model.mjs')).href)
+const specModel = await import(pathToFileURL(join(SKILL_DIR, 'assets', 'editor-template', 'lib', 'model.mjs')).href)
 
 /* ----------------------------- 文字样式 ----------------------------- */
 
@@ -197,6 +197,9 @@ test('Markdown：原始 HTML 与危险链接被转义 / 丢弃', () => {
   assert.equal(markdown.renderInline('![a](javascript:alert(1))'), 'a')
   assert.equal(markdown.renderInline('[x](https://ok.test)').includes('href="https://ok.test"'), true)
   assert.equal(markdown.renderInline('![a](data:image/png;base64,AA)').includes('src="data:image/png;base64,AA"'), true)
+  const traversal = markdown.renderInline('![secret](../../secret.png)')
+  assert.equal(traversal.includes('<img'), false, '越界图片路径不得渲染成 img')
+  assert.equal(traversal.includes('secret'), true, '保留可读说明')
 })
 
 test('Markdown：图片地址可收集与替换（导出内联）', () => {

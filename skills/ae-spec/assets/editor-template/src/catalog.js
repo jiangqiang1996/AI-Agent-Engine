@@ -11,7 +11,7 @@ export async function loadCatalogEntries() {
   const res = await fetch('/api/catalog')
   const data = await res.json()
   if (!data.ok) throw new Error(data.error || '目录加载失败')
-  // 并行 import 全部模块：串行 await 会把 85 个模块排成一队，刷新后要等很久才出组件库
+  // 并行 import 全部模块：串行 await 会把几十个模块排成一队，刷新后要等很久才出组件库
   const list = await Promise.all(
     data.entries.map(async (item) => {
       let def = null
@@ -33,12 +33,13 @@ export async function loadCatalogEntries() {
   return { list, byId, errors: data.errors || [] }
 }
 
-/** 把图片 URL / 项目相对路径解析为 data URL */
+/** 图片 src 一律是工作区相对路径（assets/xxx.png）或 data URL */
 export async function resolveSrc(src) {
   if (!src) return ''
   if (src.startsWith('data:')) return src
-  const url = src.startsWith('/') ? src : `/api/file?path=${encodeURIComponent(src)}`
-  const res = await fetch(url)
+  const relative = src.startsWith('assets/') ? src.slice('assets/'.length) : ''
+  if (!relative || relative.includes('/')) return ''
+  const res = await fetch(`/api/asset/${encodeURIComponent(relative)}`)
   if (!res.ok) return ''
   const blob = await res.blob()
   return await new Promise((resolve) => {

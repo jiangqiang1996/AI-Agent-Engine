@@ -1,147 +1,125 @@
-# 编辑器使用指南（Vue 3 设计画布编辑项目）
+# 编辑器使用指南（Vue 3 设计画布）
 
-需求规格的编辑态是一个通过 `scripts/init-editor.mjs` 生成的 **npm 项目**：
-Vue 3 + Vite + 自建 DOM 设计画布。起服务后像 `npm run dev` 一样打开浏览器，
-在画布上拖拽组件、就地改字、移动缩放、管理多页面与跳转、按分辨率绘制、落批注，
-改动实时写回 `spec.json`。编辑完成后导出可交互的只读 HTML 原型、PNG/SVG 设计图，
-并用 `npm run check` 自动打开浏览器确认渲染无问题。
+编辑态是由技能脚本生成的**项目级 npm 项目** `<项目根>/ae/spec/.editor/`：
+Vue 3 + Vite + 自建 DOM 设计画布。一个项目装一次，通过 `.editor.json` 指向当前需求工作区。
 
 ## 初始化与启动
 
 ```bash
-node scripts/init-editor.mjs --date 20261128 --name system-mgmt-v1
-cd ae/spec/20261128/system-mgmt-v1/editor
-npm install
-npm run dev
+# 在项目根执行：创建 / 复用 .editor，并指向（必要时创建）目标工作区
+node <技能目录>/scripts/spec.mjs editor --date 20251128 --name system-mgmt-v1
+
+cd ae/spec/.editor
+npm install       # 首次或 --force 重建后
+npm run dev       # http://127.0.0.1:5173
 ```
 
-`--date` / `--name` 决定工作区（`ae/spec/<YYYYMMDD>/<需求名>/`）；同一项目可并存多期需求与同一期的多个版本。
-
-| 命令 | 作用 |
+| 命令（在 `.editor/` 下） | 作用 |
 |---|---|
-| `npm run dev` | 启动 Vite 编辑服务（127.0.0.1:5173）并自动打开浏览器（唯一需要开着的标签页） |
-| `npm run build` | 调用技能的零依赖脚本，产出 `<工作区>/dist/*` 可交互原型与批注清单 |
-| `npm run check` | 构建 + 渲染自检 + 文档/页面一致性检查；**不打开浏览器**，避免和编辑态抢标签页 |
-| `npm run preview` | 在唯一的预览窗口里打开 / 刷新只读原型页，反复预览只换标签页 |
+| `npm run dev` | 启动 Vite 编辑服务并打开浏览器 |
+| `npm run check` | 只读检查：渲染自检 + 一致性 + 素材；不写任何文件 |
+| `npm run build` | 检查通过后生成 `<工作区>/dist/spec.html` + `spec.json`；失败不写产物 |
 
-`init-editor.mjs` 会生成：
+切换要编辑的需求工作区：重跑 `spec.mjs editor --date <新日期> --name <新需求名>`，
+它会**复用** `.editor/`（不重装依赖、不覆盖内容），只更新 `.editor.json`；**重启 `npm run dev`** 让新工作区生效。
+需要整体重建编辑器时加 `--force`（只重建工具目录，不动任何需求工作区）。
+
+## 编辑器目录结构
 
 | 路径 | 作用 |
 |---|---|
-| `package.json` | 依赖 Vue 3 / Vite / Vue 插件，含 dev/build/check/preview 四个脚本 |
-| `vite.config.js` | Vue 插件 + 设计画布前端 + 本地 API 中间件 |
-| `index.html` / `src/main.js` | 应用入口（挂载 Vue 根组件） |
-| `src/App.vue` | 根组件：原型 / 文档两种视图，持有页面、选择、剪贴板、批注与快捷键分发 |
-| `src/components/ToolBar.vue` | 顶部两行：视图切换 + 页面页签 + 状态；撤销重做 / 复制剪切粘贴 / 组合 / 整页复制 / 呈现 / 底色 / 分辨率 / 缩放 / 保存 / 导出 |
-| `src/components/DocumentPanel.vue` | 需求文档编辑：章节大纲 + Markdown 编辑/预览 + 章节与原型页关联 + 文档批注抽屉入口 |
+| `package.json` | 依赖 Vue 3 / Vite / Vue 插件；含 dev / build / check 三个脚本 |
+| `vite.config.js` | Vue 插件 + 本地 API 中间件 |
+| `lib/` | 零依赖运行库：`model` 模型与目录、`docs` 文档存储、`paths` 工作区、`check` / `build` / `bundle`、`static` 导出页、`scaffold` 组件脚手架、`zip` 打包、`editor` 安装 |
+| `catalog/` | 内置组件 / 图表模块（随编辑器分发） |
+| `src/` | Vue 应用与纯逻辑模块（下表） |
+| `tools/` | `context.mjs`（工作区定位）、`build.mjs` / `check.mjs`（CLI 转发） |
+| `.editor.json` | 只记录 `date` / `name`，不含任何绝对路径 |
+
+| 源文件 | 职责 |
+|---|---|
+| `src/App.vue` | 根组件：原型 / 文档两种视图，页面、选择、剪贴板、批注与快捷键分发 |
+| `src/components/ToolBar.vue` | 顶部两行：视图切换 + 页面页签（仅原型视图）+ 按视图分流的操作 |
+| `src/components/DocumentPanel.vue` | 章节大纲 + Markdown 编辑/预览 + 章节与原型页关联 |
 | `src/components/AnnotationPanel.vue` | 批注面板：新建、改分类/严重度/状态、回复、删除 |
-| `src/components/CatalogPanel.vue` | 左侧组件库：按类型分组、可折叠、搜索、拖拽源、上传入口、新建组件 |
+| `src/components/CatalogPanel.vue` | 组件库：分组、折叠、搜索、拖拽源、上传、内联新建组件表单 |
 | `src/components/CanvasStage.vue` | 画布：缩放容器、页面舞台、框选、参考线、平移、Ctrl+滚轮缩放、拖放接收 |
-| `src/components/CanvasElement.vue` | 单个元素：真实 DOM 渲染、就地改字、热区、8 向缩放手柄、尺寸徽标、组合标记 |
-| `src/components/PropertyPanel.vue` | 右侧属性面板：快捷操作、文字样式、交互、热区、几何、对齐、层叠、组合 |
-| `src/components/LayerList.vue` | 图层列表：按层叠顺序列出当前页元素，点击 / Shift 点击选中 |
-| `src/components/ContextMenu.vue` | 右键菜单：与工具栏、快捷键共用同一套动作 |
-| `src/components/ShortcutHelp.vue` | 快捷键帮助浮层 |
-| `src/composables/useSpec.js` | 规格状态、撤销历史与实时保存（唯一真源 `spec.json`） |
+| `src/components/CanvasElement.vue` | 单元素：真实 DOM 渲染、就地改字、热区、8 向缩放手柄、组合标记 |
+| `src/components/PropertyPanel.vue` | 属性：快捷操作、文字样式、交互、热区、几何、对齐、层叠、组合 |
+| `src/components/LayerList.vue` | 图层列表：按层叠顺序列出当前页元素 |
+| `src/components/ContextMenu.vue` / `ShortcutHelp.vue` | 右键菜单 / 快捷键帮助（与工具栏共用动作表） |
+| `src/composables/useSpec.js` | 规格状态、撤销历史与实时保存 |
 | `src/composables/useCanvasInteraction.js` | 多选/组合整体拖动、8 向手柄缩放、吸附参考线、适应窗口 |
-| `src/composables/useExport.js` | 压缩包 / HTML / PNG / SVG 导出 |
-| `src/document.js` | 章节 Markdown 模板、字数统计、插入片段 |
-| `src/history.js` | 撤销 / 重做历史（连续改动按 key 合并） |
-| `src/selection.js` | 选择集合：单选、全选、Tab 轮换、框选命中 |
-| `src/grouping.js` | 组合、解散、整体复制、整页复制 |
-| `src/clipboard.js` | 剪贴板载荷、粘贴定位、对齐与层叠排列 |
-| `src/geometry.js` | 手柄缩放、框选矩形、包围盒、页面约束 |
-| `src/snapping.js` | 吸附坐标与参考线计算 |
-| `src/shortcuts.js` | 快捷键 → 动作映射（按钮/菜单共用） |
-| `src/catalog-layout.js` | 组件库分组顺序、说明与搜索过滤 |
-| `src/annotations.js` | 删除锚点时同步清理批注 |
-| `src/constants.js` | 页面底色、分辨率、呈现方式预设 |
-| `src/model.js` | 属性点路径读写、元素查找、id 生成、下载 |
-| `src/render.js` | 目录部件 → 真实 DOM 片段、文字样式覆盖（与静态导出同一份契约） |
-| `src/markdown.js` | Markdown 渲染器（编辑预览与静态导出共用同一份实现，禁原始 HTML） |
-| `src/export-image.js` | 当前页面 → SVG / PNG 设计图 |
-| `src/catalog.js` | 目录加载与图片地址解析 |
+| `src/composables/useExport.js` | 交付包 / PNG / SVG 导出 |
+| `src/prototype-runtime.js` | 导出页运行时（跳转 / 弹层 / 视图切换 / 批注过滤 / 全屏），构建期内联 |
+| `src/markdown.js` | Markdown + Mermaid 渲染器（编辑预览与静态导出共用） |
+| `src/render.js` | 目录部件 → DOM 片段、文字样式覆盖（与静态导出同一契约） |
+| `src/document.js` / `src/constants.js` / `src/model.js` | 文档模板与字数、页面预设、点路径与下载 |
+| `src/history.js` / `selection.js` / `grouping.js` / `clipboard.js` / `geometry.js` / `snapping.js` / `shortcuts.js` / `catalog-layout.js` / `annotations.js` / `export-image.js` | 撤销、选择、组合、剪贴板与排列、几何、吸附、快捷键、组件库分组、批注清理、设计图 |
 | `src/styles.css` | 编辑器界面样式 |
-| `tools/workspace.mjs` | 从编辑项目路径推导工作区 / 项目根 / 技能目录 |
-| `tools/build.mjs` / `tools/check.mjs` / `tools/preview.mjs` | 转发到技能脚本的入口（preview 是唯一的浏览器入口） |
-| `.ae-spec.json` | 记录技能目录、日期、需求名与 slug（由 init 生成，勿手改） |
 
 > 技术栈是 **Vue 3 单文件组件 + 组合式 API**，不用第三方画布 SDK。
-> 新增能力时按层落位：状态进 `composables/`，界面进 `components/`，预设进 `constants.js`，不要堆进 `App.vue`。
-
-已存在编辑项目时，重新初始化需加 `--force`（会覆盖整个 `<工作区>/editor/`）。
+> 新增能力时按层落位：状态进 `composables/`，界面进 `components/`，预设进 `constants.js`，不堆进 `App.vue`。
 
 ## 本地 API 路由
 
-Vite 中间件提供：
-
 | 路由 | 作用 |
 |---|---|
-| `GET /api/load` | 返回 `spec.json`（不存在时返回空骨架） |
-| `POST /api/save` | 接收 JSON 并原子写盘到 `spec.json` |
-| `GET /api/catalog` | 内置 + 项目目录条目元数据（含模块 URL） |
+| `GET /api/load` | 读取 `spec.json` 目录 + `docs/*.md` 正文，合成可编辑规格（不存在时返回空骨架） |
+| `POST /api/save` | 接收规格 JSON，按章拆分写入 `docs/*.md` 并原子写 `spec.json` |
+| `GET /api/catalog` | 内置 + 本期目录条目元数据（含模块 URL） |
 | `GET /catalog/<layer>/<file>` | 目录模块源码，供浏览器动态 `import()` |
-| `POST /api/upload` | 上传图片，写入 `<工作区>/assets/`，返回 `{ src, url }` |
-| `GET /api/asset/<name>` | 回传已上传素材 |
-| `GET /api/file?path=<rel>` | 回传项目根下的相对路径图片 |
-| `POST /api/build` | 触发静态导出，返回可交互 HTML 的地址与统计 |
+| `POST /api/upload` | 上传图片，写入 `<工作区>/assets/`，返回 `{ src: "assets/…", url }` |
+| `GET /api/asset/<name>` | 回传工作区 `assets/` 下的图片 |
 | `POST /api/component` | 在 `<工作区>/catalog/` 生成自定义组件模块 |
-| `GET /api/export-bundle` | 打包交付压缩包（只读页 + 规格 + 批注 + 素材 + 说明） |
-| `GET /api/dist/<name>` | 下载导出产物（`?download=1` 强制附件） |
-| `GET /api/health` | 健康检查（含工作区路径与日期 / 需求名） |
+| `GET /api/export-bundle` | 构建并直接返回交付压缩包 |
 
-> 构建与渲染自检走 CLI（`npm run check` / `npm run build`），编辑器不提供「验收」按钮，
-> 避免同一能力出现两个入口。
+> 构建与渲染自检走 CLI（`npm run check` / `npm run build`），编辑器不提供「验收」按钮，避免同一能力两个入口。
+> 所有文件读写都做工作区内包含校验，不暴露任意项目文件。
 
 ## 编辑界面
 
 ### 顶部栏
 
-顶部栏分两行，页面再多也不挤压画布：
-
-- **第一行**：品牌、**页面页签**（横向滚动，不换行；「＋ 页面」新增页面，默认 1440×900）、保存状态。
-- **第二行**：撤销 / 重做、组合 / 取消组合、复制 / 粘贴、复制页面 / 粘贴页面、呈现方式、底色与取色器、
-  分辨率、缩放（− / 百分比 / ＋ / 适应）、快捷键、保存、导出压缩包 / HTML / PNG / SVG。
-- **分辨率**：桌面 1440×900、大屏 1920×1080、平板 1024×768、手机 390×844、安卓 360×800。
+- **第一行**：品牌、**原型 / 文档**视图切换、（原型视图）页面页签、状态。
+  页面页签横向滚动不换行；「＋ 页面」新增 1440×900 页面。
+- **第二行**（原型视图）：撤销 / 重做、组合 / 取消组合、复制 / 剪切 / 粘贴、复制页面 / 粘贴页面、
+  呈现方式、底色与取色器、分辨率、缩放（− / 百分比 / ＋ / 适应）、快捷键、保存、导出交付包 / PNG / SVG。
+- **第二行**（文档视图）：撤销 / 重做、快捷键、保存、导出交付包。
+  页面页签、呈现、底色、分辨率与画布操作在文档视图**不出现**——它们对文档没有作用对象。
 - **呈现**：下拉选择当前页的呈现方式——整页 / 居中弹窗 / 右侧抽屉 / 左侧抽屉。
-  它决定别的页面点「跳转到这一页」时的形态：指向整页就是换页，指向弹窗页就是弹窗，指向抽屉页就是抽屉。
-- **底色**：下拉选预设（白色 / 深色 / 科技蓝 / 藏青 / 石板灰 / 护眼绿 / 透明），旁边的取色器可设任意颜色。
-  页面底色决定**所有组件的配色**——深底页自动深色面板，白底页自动白卡片。
-- **弹层页**：选中弹窗/抽屉后，在预览与导出里会叠加显示在上一页之上，并带遮罩与进入动画。
-- 编辑区不放「验收」按钮：构建与渲染自检属于 CLI（`npm run check`），避免重复入口。
+- **底色**：下拉选预设（白色 / 深色 / 科技蓝 / 藏青 / 石板灰 / 护眼绿 / 透明），旁边取色器可设任意颜色；
+  页面底色决定所有组件配色。
 
 ### 组件库（左侧）
 
-- 按**类型分组**列出部件与图表（页面模板 / 基础 / 表单 / 数据展示 / 导航与布局 / 反馈 / 大屏装饰 / 图表 / 需求标注），
-  组头可折叠、可一键展开收起，顶部搜索框按名称 / id / 分组过滤；**拖拽到画布**按落点坐标创建元素，点击则添加到画布中心。
-- 「＋ 上传图片」把本地图片写入 `<工作区>/assets/` 并作为图片元素落到画布。
+- 按**类型分组**列出部件与图表，组头可折叠、可一键展开收起，顶部搜索框按名称 / id / 分组过滤。
+- **拖拽到画布**按落点坐标创建元素，点击则添加到画布中心。
+- 「＋ 上传图片」把本地图片写入 `<工作区>/assets/` 并作为图片元素落画布。
+- 「＋ 新建自定义组件」展开内联表单（id + 显示名），生成到 `<工作区>/catalog/` 后自动刷新组件库。
 
 ### 画布（中间）
-
-画布直接渲染目录 `render()` 的真实 DOM / SVG，不再使用占位图元。
 
 | 操作 | 手势 |
 |---|---|
 | 添加 | 从左侧组件库拖入，或点击组件加到画布中心 |
 | 选中 | 单击元素（点组合任一成员会选中整组） |
 | 加选 / 减选 | `Shift` + 单击元素或在图层列表里 Shift + 点击 |
-| 框选 | 在画布空白处按住左键拖拽，圈中的元素全部选中 |
+| 框选 | 在画布空白处按住左键拖拽 |
 | 进入组合 | 双击组合内的元素，只选中该子元素；`Esc` 回到整组 |
 | 移动 | 拖动元素；多选或组合时整组一起移动 |
 | 复制并移动 | `Alt` + 拖拽 |
-| 缩放 | 拖动选中元素四周的 8 个手柄；按住 `Shift` 等比缩放 |
+| 缩放 | 拖动选中元素四周的 8 个手柄；按住 `Shift` 等比 |
 | 微调位置 | `方向键`；`Shift` + 方向键 一次 10px |
 | 平移画布 | 按住 `空格` 拖动，或按住鼠标中键拖动 |
 | 缩放画布 | `Ctrl/⌘` + 滚轮（以指针为中心），或工具栏 − / % / ＋ / 适应 |
-| 就地改字 | 单击/双击带虚线框的文字，输入后 `Enter` 提交、`Esc` 撤销 |
-| 改字号 / 颜色 | 选中任意文字后，右侧「文字」区改字号、颜色、字重；「恢复默认」清除覆盖 |
-| 对齐与层级 | 右侧「对齐到页面」「层叠顺序」，或右键菜单 |
-| 删除 | 选中后按 `Delete` / `Backspace`，或右侧「删除选中元素」 |
-| 右键菜单 | 画布空白处或元素上右键：复制 / 粘贴 / 组合 / 取消组合 / 复制整页 / 删除 |
+| 就地改字 | 单击 / 双击带虚线框的文字，`Enter` 提交、`Esc` 撤销 |
+| 改字号 / 颜色 | 选中文字后，右侧「文字」区改字号、颜色、字重；「恢复默认」清除覆盖 |
+| 删除 | `Delete` / `Backspace`，或右侧「删除选中元素」 |
 
 > 目录模块用 `field()` 输出 `<span class="cfield" data-prop="...">`，编辑器把它变成 `contentEditable`；
 > 提交时按点路径写回元素 `props`，静态导出页中它仍是普通文本。
-> 文字的字号 / 颜色 / 字重记在元素的 `textStyles[data-prop]` 上，画布与导出页用同一份实现渲染。
+> 文字样式记在元素的 `textStyles[data-prop]` 上，画布与导出页用同一份实现渲染。
 
 ### 快捷键
 
@@ -166,23 +144,20 @@ Vite 中间件提供：
 
 ### 文档视图（需求正文）
 
-- 顶部「文档」切到需求文档：左侧章节大纲，右侧 Markdown 正文；支持「编辑 / 分栏 / 预览」三种模式。
-- 可新增 / 删除章节；顶部「插入」可选用户故事 / 验收标准 / 接口 / 数据模型 / 表格 / 图片 / 分隔线模板，插入到光标处。
+- 左侧章节大纲，右侧 Markdown 正文；支持「编辑 / 分栏 / 预览」三种模式。
+- **一个章节一个 `docs/<章节>.md`**：在编辑器里改、直接编辑 Markdown 文件都等价；保存时自动拆分。
+- 可新增 / 删除章节；顶部「插入」可选用户故事 / 验收标准 / 接口 / 数据模型 / 表格 / 图片 / Mermaid 图 / 分隔线模板。
 - 每个章节可**按需**关联多个原型页：点页面名跳到原型视图；原型页右侧「所属需求」反向跳回。
-  独立需求章节（背景、术语、非功能、接口说明）不关联页面即可，不会被当成缺陷。
 - 章节上的 ◆N 表示该章节有 N 条文档批注。
+- **互补提醒**：已关联原型页的章节若写了视觉细节，标题下方出现黄色提示。
 
-### 文档批注
+### 批注
 
-- 文档视图右上「文档批注」展开抽屉；新建批注锚定当前章节。
-- 可在新建时选择「关联页面」，卡片上会显示「关联页面 · 页面名 ↗」，点击切到原型视图并定位到该页。
-- 文档批注只在文档视图显示，元素批注只在原型视图显示。
-
-### 元素批注
-
-- 原型视图右侧「批注」页签，锚定当前选中的元素 / 页面。
+- 批注只记一个锚点 id，**不用手填作用域**：
+  - 文档视图「文档批注」抽屉 → 锚定当前章节；
+  - 原型视图右侧「批注」页签 → 锚定当前选中元素（未选中时锚定当前页面）。
 - 可改分类（问题 / 建议 / 待确认 / 待办）、严重度、状态，支持回复与删除。
-- 删除锚点时批注同步删除，撤销后一起恢复。
+- 删除锚点（元素 / 页面 / 章节）时批注同步删除，撤销后一起恢复。
 
 ### 属性面板（右侧）
 
@@ -190,74 +165,52 @@ Vite 中间件提供：
 - 按 `propSchema` 生成 `text / number / color / select / boolean / json` 控件，键支持点路径。
 - 图表在「数据 JSON」里改数据、「色板 JSON」改配色，画布即时重绘。
 - 「交互」设置点击行为：无 / 跳转到某页 / 返回上一页 / 关闭弹层；对应 `element.link`。
-- 「位置与尺寸」精确设置 `x / y / w / h`。
-- 「文字」区（选中任意一处文字后出现）：改内容、**字号、颜色、字重**，「恢复默认」清除覆盖样式。
-- 「组合」区：把选中的多个元素组合成一体，或取消组合。
-- 「对齐到页面」「层叠顺序」：多选时同样可用，一次作用于全部选中元素。
+- 「按钮 / 热区交互」可逐个增删热区，带 `items` 的组件可一键生成每项热区。
+- 「文字」区可改内容、字号、颜色、字重，「恢复默认」清除覆盖。
+- 「对齐到页面」「层叠顺序」「组合」在多选时同样可用。
 
 ### 页面规则标注
 
 在组件库里选 `comp-rule`，用文字写明该页必要规则
 （交互 / 校验与约束 / 状态与空态 / 权限与数据口径），放在对应元素旁。
-规则随页面进入预览与静态导出，使读者脱离文档也能读懂页面行为。
 
 ### 图片素材
 
-- 上传写入 `<工作区>/assets/`，`src` 记为项目根相对路径，画布经 `/api/file` 显示真实图片。
+- 上传写入 `<工作区>/assets/`，`src` 记为 `assets/<文件名>`（工作区相对路径）。
 - 属性面板可改 `alt` 与填充方式；静态导出会把本地图片内联为 data URL，导出页无外部请求。
-
-### 自定义组件
-
-- 组件库底部「＋ 新建自定义组件」填写 id（小写 kebab-case）与显示名，模块写入 `<工作区>/catalog/<id>.js`，刷新后出现在「本期自定义」分组。
-- 命令行等价入口：`node scripts/add-component.mjs --id comp-my-panel --label 我的面板 --date 20261128 --name system-mgmt-v1`。
-- 生成的模块自包含、带 `data-prop` 文字标记，可直接在画布上就地改字、改字号颜色，也能随导出内联。
 
 ## 实时保存
 
-编辑停止约 600ms 触发保存：编辑器把当前 `spec.json`（页面元素含 `x/y/w/h/props/link`）
-`POST /api/save` 原子写盘。顶部状态栏显示保存时间；「保存」按钮立即写盘。
+编辑停止约 600ms 触发保存：编辑器把当前规格（页面元素含 `x/y/w/h/props/link`、章节正文含 Markdown）
+`POST /api/save`，服务端按章写入 `docs/*.md` 并原子写 `spec.json` 目录。
+只有内容变化的 Markdown 会被重写；顶部状态栏显示保存时间，「保存」按钮立即写盘。
 
-## 导出与验收
+## 导出
 
-> **交付顺序**：需求画完先**交付编辑态验收**，用户确认「通过/导出」后再导出。
-> 用户也可以随时点顶部「导出压缩包」自助下载。
-
-- `npm run build` 产出：
-  - `spec.html` —— 可交互单文件页（顶部「原型 / 文档」切换，原型可点击跳转、弹窗与抽屉可开关，可全屏预览）
-  - `annotations.json` —— 结构化批注清单
-  - `annotation-rules.json` —— 页面批注规则
-- 画布「**导出压缩包**」打包成一份可直接交付的 zip：
-  `spec.html` + `spec.json`（可再次导入继续编辑）+ `annotations.json` + `annotation-rules.json`
-  + `assets/`（引用的图片）+ `catalog/`（自定义目录模块）+ `README.md`（包内打开说明）。
-  对应脚本：`scripts/export-bundle.mjs`（零依赖，store 模式 zip，UTF-8 文件名）。
-- 画布「导出 PNG / SVG」把**当前页面**按页面分辨率导出为设计图，所见即所得。
-- `npm run check` 在构建后对全部原型页面做渲染自检（可渲染、非空、无未知部件、图片有地址、元素不越界），
-  并输出**文档 ↔ 页面一致性**问题（未关联章节 / 页面、关联了不存在的页面、页面缺规则也缺批注）。
-  渲染问题导致非零码退出；一致性问题是提醒，不阻断导出。**它不打开浏览器**：交付态只保留编辑态那一个标签页。
-- `npm run preview` 才是浏览器入口：它在固定配置目录里复用**同一个预览窗口 + 同一个预览标签页**
-  （首次启动一次，之后只替换标签页），旧预览标签会被关掉，用户自己的标签不受影响。
-  拿不到调试端口时如实报失败并打印页面地址，**不再用系统默认程序另开一份**。
-  预览页右上「全屏预览」可进入全屏，Esc 退出。
-- 导出页左侧目录只列文档章节，原型页面切换只走画布顶部页签；画布按窗口高度撑满并可等比放大。
-- 右侧批注清单跟随当前原型页面（含弹层）过滤，点击批注可跳到对应页面；文档视图显示全部批注。
-- 选中文字后右侧「文字」区可直接改内容、字号、颜色与字重（对应 \`data-prop\` 点路径）。
-- 选中组件后「按钮 / 热区交互」可为每个按钮单独配跳转/返回/关闭；带 \`items\` 的组件可一键生成每项热区。
+- `npm run check` 只读检查：渲染、跳转、越界、素材、坏引用、页面缺规则与互补性提醒；阻断项以非零码退出。
+- `npm run build` 先跑同一套检查，**通过后**产出 `dist/spec.html`（自包含只读页）与 `dist/spec.json`；
+  检查不通过时不写任何文件。
+- 画布「**导出交付包**」下载 zip（`spec.html` + `spec.json` + `docs/` + `assets/` + `catalog/` + `README.md`），
+  对应 `GET /api/export-bundle`；命令行等价入口在项目根执行
+  `node scripts/spec.mjs bundle --date <date> --name <name>`。
+- 画布「导出 PNG / SVG」把**当前页面**按页面分辨率导出为设计图。
+- 导出页的章节大纲只在**文档视图**出现；原型视图只有画布与批注。右侧批注清单跟随视图与当前页过滤。
 
 规格结构见 `references/spec-model.md`，目录契约见 `references/catalog.md`，批注规则见 `references/annotation-rules.md`。
 
 ## 自测（技能自身质量）
 
-技能仓库带两层测试，改动后用 `npm run check` 全跑（`validate` + 单元 + E2E）：
+技能仓库带两层测试，改动后用仓库根目录的 `npm run check` 全跑：
 
 | 层 | 位置 | 覆盖 |
 |---|---|---|
-| 单元/契约 | `tests/*.test.mjs` | 模型、导出、目录契约、命名一致性、畸形 props 防御、地图数据完整性 |
-| E2E | `tests/e2e/*.test.mjs` | 真实浏览器驱动导出页（跳转/弹窗/抽屉/下钻/热区/视图切换/移动端适配/离线）+ 真实启动 Vue 编辑器操作画布 |
+| 单元/契约 | `tests/*.test.mjs` | 模型、文档存储、检查、导出、目录契约、命名一致性、编辑器组件结构 |
+| E2E | `tests/e2e/*.test.mjs` | 真实浏览器驱动导出页（跳转/弹层/抽屉/下钻/热区/视图切换/移动端适配/离线）+ 真实启动 Vue 编辑器操作画布 |
 
 E2E 依赖本机 Chromium 与 npm；缺失时用例会**显式 skip 并说明原因**，不会假装通过。
 单跑某组：
 
 ```bash
 node --test skills/ae-spec/tests/e2e/export.test.mjs   # 导出页交互
-node --test skills/ae-spec/tests/e2e/editor.test.mjs   # 编辑器真实操作（含 npm install）
+node --test skills/ae-spec/tests/e2e/editor.test.mjs    # 编辑器真实操作（含 npm install）
 ```

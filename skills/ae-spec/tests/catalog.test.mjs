@@ -4,10 +4,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { loadCatalog } from '../scripts/spec-model.mjs'
+import { loadCatalog } from '../assets/editor-template/lib/model.mjs'
 
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
-const CATALOG_DIR = join(SKILL_DIR, 'assets', 'catalog')
+const CATALOG_DIR = join(SKILL_DIR, 'assets', 'editor-template', 'catalog')
 
 /** 读取目录模块原始源码里的 id */
 function declaredId(file) {

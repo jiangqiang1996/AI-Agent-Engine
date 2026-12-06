@@ -4,7 +4,7 @@
  *
  * 校验项：
  *   1. 目录结构：skills/<name>/SKILL.md 存在，name == 目录名
- *   2. Frontmatter：仅允许 Agent Skills 规范的 6 个字段，取值满足约束
+ *   2. Frontmatter：仅允许规定的 5 个字段，取值满足约束
  *   3. 正文：≤500 行（渐进披露建议），相对引用文件真实存在
  *   4. 脚本：所有 .mjs 通过 node --check
  *   5. 禁用词：宿主专属语法 / 已废弃的插件工具名
@@ -31,7 +31,6 @@ const SKILLS_DIR = join(REPO_ROOT, 'skills')
 const ALLOWED_FRONTMATTER = new Set([
   'name',
   'description',
-  'license',
   'compatibility',
   'metadata',
   'allowed-tools',
@@ -464,12 +463,6 @@ function validateSkill(skillDir, skillName, allSkillNames = []) {
   }
 
   /* --- 可选字段 --- */
-  if (data.license !== undefined) {
-    if (typeof data.license !== 'string') {
-      errors.push('license 必须是字符串')
-    }
-  }
-
   if (data.compatibility !== undefined) {
     if (typeof data.compatibility !== 'string') {
       errors.push('compatibility 必须是字符串')

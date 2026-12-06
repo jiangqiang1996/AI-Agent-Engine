@@ -1,7 +1,6 @@
 ---
 name: ae-backend
 description: 当用户要新增/扩展后端接口、数据访问层、业务逻辑与服务层、中间件与拦截器，或要诊断修复后端报错（500/400/404）、业务规则与数据处理错误、异常崩溃、并发/一致性问题、后端性能问题时使用。触发词：后端、接口、API、路由、Controller、Service、DAO、ORM、SQL、事务、幂等、并发、中间件、拦截器、鉴权、后端报错、接口 500、数据不对、接口挂、backend、endpoint、middleware、transaction。内置无人值守闭环：静态检查 → 分层测试 → 可观测证据 → 三源归因 → 自动修复 → 回归 → 交付门槛。Use when the user asks to build new backend endpoints, implement data access layers or business logic, add middleware and interceptors, or diagnose and fix backend errors, failing endpoints, data handling bugs, crashes and backend performance issues.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 18+ 以运行 scripts/lib/gate.mjs（交付门槛）与 scripts/api-smoke.mjs（接口验收）；其余依赖由被开发/被修复项目的既有技术栈决定
 metadata:
   author: ae-skills

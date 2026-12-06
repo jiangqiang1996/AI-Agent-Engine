@@ -1,0 +1,54 @@
+/**
+ * 结果文本报告（零依赖，供 CLI 与编辑器 tools 共用）。
+ * 只负责格式化，不写盘、不改变退出码。
+ */
+
+export function formatCheckReport(result) {
+  const check = result.render
+  const lines = []
+  lines.push('需求规格检查')
+  lines.push(`  工作区     ${result.workspace.dir}`)
+  lines.push(`  原型页面   ${check.pages} 页 / ${check.elements} 元素`)
+  lines.push(`  目录问题   ${result.catalogErrors.length} 个`)
+  for (const problem of result.catalogErrors.slice(0, 10)) {
+    lines.push(`    · [${problem.layer}/${problem.file}] ${problem.error}`)
+  }
+  lines.push(`  渲染问题   ${check.problems.length} 个`)
+  for (const problem of check.problems.slice(0, 30)) {
+    lines.push(`    · 页面 ${problem.pageId} 元素 ${problem.elementId} [${problem.kind}] ${problem.detail}`)
+  }
+  lines.push(`  一致性问题 ${result.consistency.problems.length} 个`)
+  for (const problem of result.consistency.problems.slice(0, 20)) {
+    lines.push(`    · [${problem.kind}] ${problem.detail}`)
+  }
+  lines.push(`  阻断问题   ${result.hardConsistency.length} 个`)
+  lines.push(`  缺失图片   ${result.missingImages.length} 个`)
+  for (const src of result.missingImages.slice(0, 10)) {
+    lines.push(`    · ${src}`)
+  }
+  lines.push(`  缺失文档   ${result.missingDocs.length} 个`)
+  for (const doc of result.missingDocs.slice(0, 10)) {
+    lines.push(`    · ${doc.file}`)
+  }
+  return lines.join('\n')
+}
+
+/** 汇总一行结论（CLI 退出码提示用） */
+export function checkConclusion(result) {
+  return result.ok
+    ? '检查通过（未写任何文件）。'
+    : '检查未通过：先修复渲染问题、缺失素材 / 文档与阻断项，再构建交付物。'
+}
+
+/** 构建成功的产物摘要 */
+export function formatBuildReport(result) {
+  return [
+    '需求规格静态导出完成',
+    `  工作区     ${result.workspace.dir}`,
+    `  只读页面   ${result.htmlPath}`,
+    `  目录       ${result.specTocPath}`,
+    `  文档       ${result.docCount} 篇（工作区 docs/）`,
+    `  内联图片   ${result.inlinedImages} 张`,
+    `  批注合计   ${result.counts.total} 条`,
+  ].join('\n')
+}

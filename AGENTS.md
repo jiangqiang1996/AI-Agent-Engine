@@ -66,13 +66,12 @@ ae.jsonc.example            # 配置样例（$schema 指向远端 schema）
 
 ### 3.2 Frontmatter
 
-只允许 Agent Skills 规范的 **6 个字段**，多一个就报错。
+只允许 **5 个字段**，多一个就报错。
 
 ```yaml
 ---
 name: ae-example              # 必填，== 目录名
 description: 一句话说清「做什么 + 什么时候用」   # 必填，≤1024 字符
-license: GPL-3.0-or-later      # 可选
 compatibility: 运行前置条件    # 可选，≤500 字符
 metadata:                     # 可选，值必须全是字符串
   author: ae-skills
@@ -306,7 +305,8 @@ ae/logs/<skill-slug>/       # 日志
 
 > 分组名与各技能 frontmatter 的 `metadata.ae-group` 一致，新增技能时两处同步。
 > `ae-e2e-test` 面向**用例级**（写/跑单个 spec）；`ae-e2e-suite` 面向**工程级**（分层、基建、完整套件、覆盖率、CI）。
-> `ae-spec` 产出**可像 Figma 一样实时拖拽编辑、实时保存、可直接批注**的单文件 HTML 需求规格页（支持 `npm run dev` 式编辑服务与纯静态导出）。
+> `ae-spec` 产出**可像 Figma 一样实时拖拽编辑、实时保存、可直接批注**的需求规格：文档一章一份 Markdown（目录存 `spec.json`，导出为自包含只读页，支持 Mermaid 图），
+> 支持 `npm run dev` 式编辑服务与双击即开的纯静态导出；文档、原型、批注遵守互补边界（文档写规则，原型画布局，批注记未决）。
 > `ae-unit-test` 与 `ae-integration-test` 内置 Spring Boot 官方测试方案与项目画像（profile）引擎；
 > 集成测试的数据供给优先官方（Testcontainers / Docker Compose），无 Docker 时走 `external-env` 连外部真实测试环境。
 > `ae-qwen3-tts` 与后端测试引擎（单元/集成测试技能内的 `scripts/*.py`）使用 Python 脚本，脚本规则见 §3.8。
@@ -318,7 +318,7 @@ ae/logs/<skill-slug>/       # 日志
 | 技能 | 作用 | 边界 |
 |---|---|---|
 | `ae-grill` | 逐层追问方案决策，一问一答推进共识 | 只追问，不成文、不编码 |
-| `ae-spec` | 把需求/追问结论变成可在浏览器实时拖拽编辑、实时保存、可批注的单文件 HTML 需求规格页，并导出纯静态 HTML 与批注规则 | 不写实现代码、不做架构设计；只产出与迭代需求规格页 |
+| `ae-spec` | 把需求/追问结论变成可在浏览器实时拖拽编辑、实时保存、可批注的需求规格：内容产物是 `spec.json` + 一章一份 `docs/*.md` + 工作区 `assets/`，编辑器为项目级 `ae/spec/.editor/`；构建为自包含只读页（支持 Mermaid），并导出可双击打开的 HTML、可再编辑的 Markdown 真源与 PNG/SVG 设计图 | 不写实现代码、不做架构设计；只产出与迭代需求规格 |
 | `ae-design` | 架构与系统设计：模块划分、依赖方向、接口契约、数据模型、非功能设计、ADR | 不写业务实现代码、不写测试；只产出设计文档与决策记录 |
 | `ae-frontend` | 前端页面/组件实现与缺陷修复（`mode=dev` / `mode=fix`），含无人值守闭环与交付门槛 | 不碰后端与项目测试代码；项目无测试资产时可自建 `ae/frontend/verify/` 验收脚本 |
 | `ae-backend` | 后端接口、数据层、业务逻辑与中间件实现与修复，含无人值守闭环与交付门槛 | 不碰前端与项目测试代码；项目无测试资产时用 `scripts/api-smoke.mjs` 做接口验收 |

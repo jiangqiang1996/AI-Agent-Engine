@@ -1,7 +1,6 @@
 ---
 name: ae-e2e-test
 description: 当用户要对某 URL 或功能跑浏览器端到端测试、只要执行既有 spec、要从用例规格或页面描述生成 Playwright 脚本、要采集 E2E 取证，或要修复失败的 E2E 用例时使用。触发词：端到端测试、E2E、e2e、Playwright、浏览器测试、用例级 E2E、spec、截图取证、E2E 失败修复、browser e2e、test-only、codegen。Use when the user needs browser end-to-end tests, Playwright spec generation, E2E evidence collection or failing E2E tests automatically triaged and fixed.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 18+ 与 Playwright（npx playwright test --reporter=json）；scripts/triage.mjs 与 scripts/lib/gate.mjs 需要 Node.js 18+；浏览器内核需另行安装或复用本机浏览器
 metadata:
   author: ae-skills

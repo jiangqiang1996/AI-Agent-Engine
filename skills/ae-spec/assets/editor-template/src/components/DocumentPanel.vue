@@ -6,7 +6,7 @@
  * 文档批注不在这个组件里编辑，但大纲会显示每个章节的批注数量。
  */
 import { computed, nextTick, ref } from 'vue'
-import { DOC_SNIPPETS, insertSnippet, markdownWordCount, sectionTitleOf } from '../document.js'
+import { DOC_SNIPPETS, detectVisualTerms, insertSnippet, markdownWordCount, sectionTitleOf } from '../document.js'
 import { renderMarkdown } from '../markdown.js'
 
 const props = defineProps({
@@ -37,7 +37,7 @@ const words = computed(() => markdownWordCount(markdown.value))
 const annotationCounts = computed(() => {
   const counts = new Map()
   for (const annotation of props.docAnnotations) {
-    if (!annotation || annotation.scope !== 'document') continue
+    if (!annotation || !annotation.targetId) continue
     counts.set(annotation.targetId, (counts.get(annotation.targetId) || 0) + 1)
   }
   return counts
@@ -48,6 +48,11 @@ const linkedPages = computed(() => {
   return props.pages.filter((page) => ids.includes(page.id))
 })
 
+/** 已关联原型页的章节若重复描写布局 / 样式，提示交给原型 */
+const visualHits = computed(() =>
+  linkedPages.value.length ? detectVisualTerms(markdown.value) : [],
+)
+
 const linkablePages = computed(() => {
   const linked = new Set(linkedPages.value.map((page) => page.id))
   return props.pages.filter((page) => !linked.has(page.id))
@@ -55,7 +60,7 @@ const linkablePages = computed(() => {
 
 const previewHtml = computed(() =>
   renderMarkdown(markdown.value, {
-    resolveImage: (src) => (src.startsWith('data:') ? src : `/api/file?path=${encodeURIComponent(src)}`),
+    resolveImage: (src) => (src.startsWith('assets/') ? `/api/asset/${encodeURIComponent(src.slice('assets/'.length))}` : ''),
   }),
 )
 
@@ -165,8 +170,11 @@ function addLink() {
           <option v-for="snippet in DOC_SNIPPETS" :key="snippet.id" :value="snippet.id">{{ snippet.label }}</option>
         </select>
         <button @click="insert">插入到光标</button>
-        <span class="doc-snippet-hint">支持标题、列表、表格、代码块、引用、图片；不支持原始 HTML</span>
+        <span class="doc-snippet-hint">支持标题、列表、表格、代码块、引用、图片与 Mermaid 图；不支持原始 HTML</span>
       </div>
+      <p v-if="visualHits.length" class="doc-complement-hint">
+        互补提醒：本章节已关联原型页，正文里出现了 {{ visualHits.join('、') }}。布局与样式由原型承载，文档只写意图、规则、数据与验收。
+      </p>
 
       <div :class="['doc-body', `mode-${mode}`]">
         <textarea

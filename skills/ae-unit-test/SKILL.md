@@ -1,7 +1,6 @@
 ---
 name: ae-unit-test
 description: 单元测试的生成、执行、覆盖率门禁与失败闭环——单个函数/类/组件的纯逻辑、分支与边界测试，默认测后端，明确要求时才测前端组件。当用户要为某文件/目录补单元测试、提供用例规格、要求覆盖率达标、修复失败的单测，或提到单元测试、单测、unit test、pytest、JVM 单元测试、JUnit、JUnit5、Mockito、MockMvc、测试切片、@WebMvcTest、@DataJpaTest、@MockitoBean、Spring Boot 单元测试、Vitest、Jest、Testing Library、JaCoCo、覆盖率门禁、mock 单测 等触发词时使用。Use when the user needs unit tests generated, executed or analysed for coverage, or expects failing unit tests to be automatically diagnosed and fixed.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 18+（scripts/triage.mjs 与 scripts/lib/gate.mjs）；后端 Spring Boot 单元测试的引擎脚本需要 Python 3（仅标准库，用于项目画像探测与运行）；测试框架由被测项目的既有技术栈决定
 metadata:
   author: ae-skills

@@ -1,5 +1,8 @@
 /**
- * 导出能力：压缩包 / HTML / PNG / SVG（Vue composable）
+ * 导出能力：交付压缩包 / PNG / SVG（Vue composable）
+ *
+ * 构建与检查走 CLI（npm run build / npm run check）；编辑器只保留「导出交付包」与设计图，
+ * 避免同一能力出现两个入口。
  */
 
 import { buildDesignSvg, svgDataUrl } from '../export-image.js'
@@ -7,36 +10,28 @@ import { downloadBlob } from '../model.js'
 import { pageBackground } from '../constants.js'
 
 export function useExport({ setStatus, stageRef, page }) {
-  function triggerDownload(url, name) {
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = name
-    anchor.click()
-  }
-
   async function exportBundle() {
-    setStatus('正在打包交付压缩包…')
+    setStatus('正在构建并打包交付物…')
     try {
       const res = await fetch('/api/export-bundle')
-      const data = await res.json()
-      if (!data.ok) throw new Error(data.error || '打包失败')
-      triggerDownload(data.downloadUrl, data.fileName)
-      setStatus(`已导出压缩包（${data.files} 个文件 / ${(data.size / 1024).toFixed(0)} KB）`)
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`
+        try {
+          const data = await res.json()
+          detail = data.error || detail
+        } catch {
+          /* 非 JSON 错误体，沿用状态码 */
+        }
+        throw new Error(detail)
+      }
+      const disposition = res.headers.get('Content-Disposition') || ''
+      const matched = /filename="([^"]+)"/.exec(disposition)
+      const name = matched ? decodeURIComponent(matched[1]) : 'spec-bundle.zip'
+      const blob = await res.blob()
+      downloadBlob(blob, name)
+      setStatus(`已导出交付包 ${name}（${(blob.size / 1024).toFixed(0)} KB）`)
     } catch (error) {
       setStatus(`打包失败：${error.message}`)
-    }
-  }
-
-  async function exportHtml() {
-    setStatus('正在导出 HTML 原型…')
-    try {
-      const res = await fetch('/api/build', { method: 'POST' })
-      const data = await res.json()
-      if (!data.ok) throw new Error(data.error || '导出失败')
-      triggerDownload('/api/dist/spec.html?download=1', 'spec.html')
-      setStatus(`已导出 HTML 原型（${data.pages || 0} 页）`)
-    } catch (error) {
-      setStatus(`导出失败：${error.message}`)
     }
   }
 
@@ -89,5 +84,5 @@ export function useExport({ setStatus, stageRef, page }) {
     img.src = svgDataUrl(svg)
   }
 
-  return { exportBundle, exportHtml, exportSvg, exportPng, designSvg }
+  return { exportBundle, exportSvg, exportPng, designSvg }
 }

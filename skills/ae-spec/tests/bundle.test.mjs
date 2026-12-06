@@ -1,20 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 
-const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SCRIPTS = join(SKILL_DIR, 'scripts')
-const zipModule = await import(pathToFileURL(join(SCRIPTS, 'zip.mjs')).href)
-const bundleModule = await import(pathToFileURL(join(SCRIPTS, 'export-bundle.mjs')).href)
-const model = await import(pathToFileURL(join(SCRIPTS, 'spec-model.mjs')).href)
+import { createZip, crc32, listZipEntries, safeEntryName } from '../assets/editor-template/lib/zip.mjs'
+import { runExport } from '../assets/editor-template/lib/bundle.mjs'
+import {
+  defaultImage,
+  defaultPage,
+  makeCatalogElement,
+} from '../assets/editor-template/lib/model.mjs'
+import { workspaceDirs } from '../assets/editor-template/lib/paths.mjs'
+import { writeWorkspaceSpec } from '../assets/editor-template/lib/docs.mjs'
 
-const { createZip, listZipEntries, crc32, safeEntryName } = zipModule
+const WORK = { slug: 'spec', date: '20260101', name: 'case' }
 
 test('crc32 与标准实现一致', () => {
-  // 标准测试向量
   assert.equal(crc32(Buffer.from('abc')).toString(16), '352441c2')
   assert.equal(crc32(Buffer.from('')).toString(16), '0')
   assert.equal(crc32(Buffer.from('123456789')).toString(16), 'cbf43926')
@@ -23,7 +25,6 @@ test('crc32 与标准实现一致', () => {
 test('zip 条目名做目录穿越防护', () => {
   assert.equal(safeEntryName('a/b/c.txt'), 'a/b/c.txt')
   assert.equal(safeEntryName('a\\b\\c.txt'), 'a/b/c.txt')
-  assert.equal(safeEntryName('/leading.png'), 'leading.png')
   assert.equal(safeEntryName('../../etc/passwd'), 'etc/passwd')
   assert.equal(safeEntryName('./x/./y.txt'), 'x/y.txt')
 })
@@ -33,85 +34,85 @@ test('createZip 产出可解析的商店模式 zip', () => {
     { name: 'a.txt', data: 'hello' },
     { name: 'deep/dir/b.json', data: '{"k":1}' },
   ])
-  assert.equal(buffer.readUInt32LE(0), 0x04034b50, '应以本地文件头开头')
-  const names = listZipEntries(buffer)
-  assert.deepEqual(names, ['a.txt', 'deep/dir/b.json'])
-  assert.ok(buffer.includes(Buffer.from('hello')), '应含文件内容')
-
+  assert.equal(buffer.readUInt32LE(0), 0x04034b50)
+  assert.deepEqual(listZipEntries(buffer), ['a.txt', 'deep/dir/b.json'])
   const eocdOffset = buffer.length - 22
-  assert.equal(buffer.readUInt32LE(eocdOffset), 0x06054b50, '应以 EOCD 结尾')
-  assert.equal(buffer.readUInt16LE(eocdOffset + 10), 2, '中央目录条目数应为 2')
+  assert.equal(buffer.readUInt32LE(eocdOffset), 0x06054b50)
+  assert.equal(buffer.readUInt16LE(eocdOffset + 10), 2)
 })
 
-test('runExport 打包只读页、规格真源、批注、素材与说明', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'bundle-export-'))
+test('runExport：包内是「只读页 + 可再编辑真源」，不含 dist/docs 副本', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'aespec-bundle-'))
   try {
-    const page = model.defaultPage({ id: 'p1', name: '首页' })
-    const modal = model.defaultPage({ id: 'p2', name: '新增', present: 'modal', width: 600, height: 420 })
+    const workspace = workspaceDirs(root, WORK)
+    const page = defaultPage({ id: 'p1', name: '首页' })
+    const modal = defaultPage({ id: 'p2', name: '新增', present: 'modal', width: 600, height: 420 })
     page.elements.push(
-      model.makeCatalogElement(
-        { id: 'comp-button', size: { w: 100, h: 36 }, defaultProps: { text: '新增' } },
-        { id: 'b1', link: { type: 'page', pageId: 'p2' } },
-      ),
+      makeCatalogElement({ id: 'comp-button', size: { w: 100, h: 36 }, defaultProps: { text: '新增' } }, { id: 'b1', link: { type: 'page', pageId: 'p2' } }),
+      { id: 'rule', kind: 'catalog', catalogId: 'comp-rule', x: 10, y: 60, w: 300, h: 60, props: { title: '规则', text: '必填' } },
+      defaultImage({ id: 'logo', src: 'assets/logo.png' }),
     )
     modal.elements.push(
-      model.makeCatalogElement(
-        { id: 'comp-button', size: { w: 100, h: 36 }, defaultProps: { text: '关闭' } },
-        { id: 'b2', link: { type: 'close' } },
-      ),
+      makeCatalogElement({ id: 'comp-button', size: { w: 100, h: 36 }, defaultProps: { text: '关闭' } }, { id: 'b2', link: { type: 'close' } }),
     )
     const spec = {
       meta: { title: '导出测试规格', version: '1.0.0', updatedAt: new Date().toISOString() },
-      sections: [{
-        id: 's1',
-        title: '首页需求',
-        pageIds: ['p1', 'p2'],
-        markdown: '## 说明\n\n这是文档正文。',
-      }],
+      sections: [{ id: 's1', title: '首页需求', pageIds: ['p1', 'p2'], markdown: '## 说明\n\n这是文档正文。' }],
       prototype: { startPageId: 'p1', pages: [page, modal] },
       annotations: [
-        { id: 'a1', scope: 'prototype', targetId: 'b1', category: 'issue', severity: 'minor', status: 'open', text: '测试批注' },
-        { id: 'a2', scope: 'prototype', targetId: 'b2', category: 'issue', severity: 'minor', status: 'open', text: '弹窗批注' },
+        { id: 'a1', targetId: 'b1', category: 'issue', severity: 'minor', status: 'open', text: '测试批注' },
+        { id: 'a2', targetId: 'b2', category: 'issue', severity: 'minor', status: 'open', text: '弹窗批注' },
       ],
     }
-    const aeDir = join(root, 'ae', 'spec', '20260101', 'case')
-    mkdirSync(join(aeDir, 'assets'), { recursive: true })
-    writeFileSync(join(aeDir, 'spec.json'), JSON.stringify(spec, null, 2))
-    writeFileSync(join(aeDir, 'assets', 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'))
+    mkdirSync(workspace.assetsDir, { recursive: true })
+    writeFileSync(join(workspace.assetsDir, 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'))
+    writeWorkspaceSpec(workspace, spec)
 
-    const out = join(aeDir, 'dist', 'pkg.zip')
-    const result = await bundleModule.runExport({ cwd: root, date: '20260101', name: 'case', out })
-
+    const result = await runExport({ workspace })
     assert.ok(result.size > 0)
-    for (const name of ['spec.html', 'annotations.json', 'annotation-rules.json', 'spec.json', 'README.md', 'assets/logo.png']) {
+    for (const name of ['spec.html', 'spec.json', 'README.md', 'docs/s1.md', 'assets/logo.png']) {
       assert.ok(result.entries.includes(name), `压缩包应包含 ${name}`)
     }
-    assert.equal(result.pages, 2)
-    assert.equal(result.elements, 2)
-    assert.deepEqual(result.warnings, [])
+    assert.equal(result.entries.some((name) => name.startsWith('docs/') && name.endsWith('.md')), true)
+    assert.equal(result.entries.includes('docs/outline.json'), false)
+    assert.equal(result.entries.includes('annotations.json'), false)
+    assert.equal(result.entries.some((name) => name.startsWith('dist/')), false)
 
-    // 弹窗页以 data-present 记录呈现方式
-    assert.ok(result.buffer.toString('utf8').includes('data-present="modal"'), '只读页应带弹窗呈现信息')
+    assert.equal(result.pages, 2)
+    assert.equal(result.elements, 4)
+    assert.equal(result.docCount, 1)
+
+    const html = result.buffer.toString('utf8')
+    assert.ok(html.includes('这是文档正文'), 'spec.html 应内嵌文档正文')
+    assert.ok(html.includes('data-present="modal"'))
+    assert.ok(html.includes('data:image/png;base64,'), 'spec.html 内图片应内联')
+    assert.ok(html.includes('怎么打开'), 'README 应写明打开方式')
 
     const names = listZipEntries(result.buffer)
     assert.equal(names.length, result.entries.length)
-    assert.ok(names.every((name) => !name.includes('..')), '条目名不得含穿越段')
-
-    // README 是可读说明
-    const readme = result.buffer.toString('utf8')
-    assert.ok(readme.includes('怎么打开'), 'README 应写明打开方式')
+    assert.ok(names.every((name) => !name.includes('..')))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('runExport 在缺少 spec.json 时给出明确错误', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'bundle-empty-'))
+test('runExport：缺 spec.json / 检查未通过时都不产出压缩包', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'aespec-bundle-empty-'))
   try {
-    await assert.rejects(
-      () => bundleModule.runExport({ cwd: root, build: false }),
-      /未找到|spec\.json/,
-    )
+    const workspace = workspaceDirs(root, WORK)
+    await assert.rejects(() => runExport({ workspace }), /未找到|spec\.json/)
+
+    const spec = {
+      meta: {},
+      sections: [{ id: 's1', title: 'A', markdown: '' }],
+      prototype: {
+        startPageId: 'p1',
+        pages: [{ id: 'p1', name: '页', width: 400, height: 300, elements: [defaultImage({ id: 'i', src: 'assets/missing.png' })] }],
+      },
+      annotations: [],
+    }
+    writeWorkspaceSpec(workspace, spec)
+    await assert.rejects(() => runExport({ workspace }), /检查未通过/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

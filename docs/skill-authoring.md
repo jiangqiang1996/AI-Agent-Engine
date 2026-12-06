@@ -39,13 +39,12 @@ skills/<ae-name>/
 
 ## 2. Frontmatter
 
-只允许 Agent Skills 规范的 6 个字段，多一个就报错。
+只允许 5 个字段，多一个就报错。
 
 ```yaml
 ---
 name: ae-example
 description: 一句话说清"这个技能做什么 + 什么时候用"，≤1024 字符。
-license: GPL-3.0-or-later
 compatibility: 运行前置条件（Node 版本、外部 CLI 等）
 metadata:
   author: ae-skills
@@ -58,7 +57,6 @@ metadata:
 |---|---|---|
 | `name` | 是 | == 目录名 |
 | `description` | 是 | ≤1024 字符；含中英文触发词最佳 |
-| `license` | 否 | 字符串 |
 | `compatibility` | 否 | 字符串，≤500 字符；**必须与实际依赖一致** |
 | `metadata` | 否 | 对象，值全部为字符串 |
 | `allowed-tools` | 否 | 空格分隔的字符串 |
@@ -220,7 +218,7 @@ metadata:
 提交前逐条确认：
 
 - [ ] `name` == 目录名，且带 `ae-` 前缀；slug 不是通用词
-- [ ] frontmatter 只有 6 个允许字段，`license` 是字符串，`allowed-tools` 用空格分隔
+- [ ] frontmatter 只有 5 个允许字段，`allowed-tools` 用空格分隔
 - [ ] `description` 说清了"做什么 + 何时用"，且不含反向触发词（"本技能过重"这类应放正文）
 - [ ] `compatibility` 与实际依赖一致
 - [ ] 正文 ≤500 行，引用的 `references/` / `scripts/` / `assets/` 文件都存在

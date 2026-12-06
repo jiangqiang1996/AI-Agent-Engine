@@ -1,56 +1,97 @@
-# spec.json 数据模型
+# 规格模型：目录（JSON）+ 一章一份 Markdown
 
-需求规格的唯一真源是 `<工作区>/spec.json`，其中
-`<工作区> = ae/spec/<YYYYMMDD>/<需求名>/`（同一项目可并存多期需求与同一期的多个版本）。
-编辑项目（`<工作区>/editor/`，由 `scripts/init-editor.mjs` 生成）
-通过本地 API 读写它，静态导出脚本（`scripts/build-spec.mjs`）读取它生成只读页面与批注清单，
-验收脚本（`scripts/preview.mjs`）读取它做渲染自检。坐标单位为 CSS 像素，原点在页面左上角。
+需求规格的内容真源只有两层，都落在 `<工作区> = ae/spec/<YYYYMMDD>/<需求名>/` 下：
 
-规格分**两条互相独立、可按需绑定的线**：文档（`sections`）写需求正文；原型（`prototype.pages`）画界面。
-文档章节可以独立存在（背景、术语、非功能、接口说明），也可以写 `pageIds` 关联对应原型页。
+| 路径 | 角色 |
+|---|---|
+| `spec.json` | **目录与结构**：`meta`、章节清单（`id / title / file / pageIds`）、`prototype`、`annotations` |
+| `docs/<章节>.md` | **文档正文**：一个章节一个 Markdown 文件，唯一真源 |
+| `assets/` | 图片素材；文档与原型都引用 `assets/ 目录`（工作区相对路径） |
+| `catalog/` | 本期自定义组件模块（同名 id 覆盖内置层） |
+| `dist/spec.html` | 构建产物：自包含只读快照（原型 + 正文 + 批注 + 图片） |
+| `dist/spec.json` | 构建产物：与 `spec.json` 同构的目录，不含正文 |
+
+编辑器是项目级工具 `<项目根>/ae/spec/.editor/`，**不属于某个需求工作区**；它通过 `.editor.json`（只有 `date` / `name`）
+指向当前要编辑的工作区。
 
 ```jsonc
+// spec.json —— 目录与结构（不内嵌正文）
 {
   "meta": { "title": "商品中心需求规格", "version": "1.0.0", "author": "产品", "createdAt": "...", "updatedAt": "..." },
-  "sections": [ { "id": "sec-1", "title": "概述",
-                  "markdown": "## 概述\n\n正文…",
-                  "pageIds": ["page-list"] } ],   // 可选：本章节对应的原型页
-  "prototype": {
-    "startPageId": "page-home",
-    "pages": [ /* 见下 */ ]
-  },
+  "sections": [
+    { "id": "sec-1", "title": "概述", "file": "docs/sec-1.md", "pageIds": ["page-list"] }
+  ],
+  "prototype": { "startPageId": "page-home", "pages": [ /* 见下 */ ] },
   "annotations": [ /* 见 references/annotation-rules.md */ ]
 }
 ```
 
+```md
+<!-- docs/sec-1.md —— 本章正文（Markdown） -->
+## 概述
+
+正文…
+```
+
+规格分**三条互补的线**：文档写意图、规则、数据与验收；原型画布局、样式与交互形态；批注记录未决问题与改进建议。
+文档章节可以独立存在（背景、术语、非功能、接口说明），也可以用 `pageIds` 关联对应原型页。
+
 ## 文档：章节正文（sections）
 
-每个章节是一份完整文本：
+**正文真源是 `docs/<章节>.md`**；`spec.json` 里的章节条目只是目录：
 
 | 字段 | 说明 |
 |---|---|
-| `id` | 章节 id |
+| `id` | 章节 id（全局唯一，同时决定默认文件名） |
 | `title` | 章节标题（大纲用） |
-| `markdown` | 正文，Markdown 字符串（唯一真源） |
+| `file` | 正文文件，相对工作区，如 `docs/sec-1.md`；缺省按 `id` 生成，读写两侧都保留该字段 |
 | `pageIds` | 可选：对应的原型页 id 数组；不写表示独立需求章节 |
 
-Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/斜体/行内代码、围栏代码块、引用、分隔线、
-表格、链接、图片。**不支持原始 HTML**（导出时统一转义）。图片用 `![说明](路径或 data URL)`，
-本地路径在导出时内联为 data URL。
+- 新增章节：写章节条目 + 新建对应 `.md`；改名只改 `title`，不移动文件。
+- 删除章节：其 `.md` 被清理；**只清理「上一次被引用、本次不再被引用」的文件**，`docs/` 里手写但未登记的 Markdown 不会被误删。
+- 保存时只有内容变化的 Markdown 才会重写，避免整批刷新文件时间戳。
+- 手工编辑 `docs/*.md` 与在编辑器里改等价：下次读取即以文件内容为准。
 
-### 章节 ↔ 原型页（`pageIds`，可选）
+Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/斜体/行内代码、围栏代码块、引用、分隔线、
+表格、链接、图片、**Mermaid 图**。**不支持原始 HTML**（导出时统一转义）。图片用 `![说明](assets/<图片文件名>)`，
+本地路径在导出时内联为 data URL；绝对路径与越出工作区的路径一律视为缺失。
+
+### Mermaid 图
+
+用 ` ```mermaid ` 围栏写图，渲染结果是内联 SVG（不依赖 CDN、断网可用）：
+
+| 图类型 | 支持范围 |
+|---|---|
+| `flowchart` / `graph` | `TD / TB / BT / LR / RL`；矩形 `[]`、圆角 `()`、菱形 `{}`、圆形 `(())`；带文字箭头 `-->|文字|`、`-- 文字 -->`、虚线 `-.->` |
+| `sequenceDiagram` | `participant/actor ... as 名称`、`->>` / `-->>` 消息、`Note over/left of/right of` |
+| `stateDiagram-v2` | `[*] --> 状态`、`状态 --> 状态: 事件` |
+| `pie` | `pie title ...` + `"标签" : 数值` |
+
+其它图类型（如 `gantt`、`classDiagram`）**保留源码并标注「暂不支持离线渲染」**，不会被静默丢弃。
+
+### 文档 ↔ 原型页（`pageIds`，可选）
 
 - `section.pageIds` 是文档与原型之间**唯一的关系真源**；不写就是独立需求描述，**不是缺陷**。
-- `pageIds` 引用了不存在的页面 → `missing-page`（硬错误）。
+- `pageIds` 引用了不存在的页面 → `missing-page`（阻断）。
 - 页面可以独立存在（纯原型/大屏），不要求被章节关联。
 - 页面既无 `comp-rule` 规则标注、也无元素批注 → `page-without-rule`（提醒）。
-- 编辑器里章节显示关联页面、页面显示「所属需求」，双方可互相跳转；导出页章节展示「对应原型」按钮。
+- 编辑器里章节显示关联页面、页面显示「所属需求」，双方可互相跳转；导出页文档视图显示「对应原型」按钮。
+- 文档批注**不再单独记关联页面**：跳转直接用章节的 `pageIds`。
 
-## 批注：文档批注与元素批注
+## 互补原则（硬约束）
 
-- `annotations[].scope = "document"`：锚定章节 `targetId`，可带 `pageId` 记录对应原型页，点击跳转。
-- `annotations[].scope = "prototype"`：锚定页面 / 元素 / 热区，显示在原型视图右侧。
-- 两类批注互不混显；文档批注关联页面不存在 → `missing-annotation-page`（硬错误）。
+同一件事只写一遍：**文档写「为什么 / 是什么 / 规则 / 数据 / 验收」，原型写「长什么样 / 怎么交互」，批注写「还没定 / 有问题」。**
+
+- 已关联原型页（`pageIds` 非空）的章节若出现视觉描述词，`checkConsistency` 会报 `doc-visual-overlap`（提醒，不阻断）。
+- 原型没有 `comp-rule` 且没有元素批注 → `page-without-rule`（提醒「页面规则应该落在哪里」）。
+- 确认是必要的视觉说明时，可把该章节改为独立章节（不关联页面）或把细节移进 `comp-rule`。
+
+## 批注：单一锚点
+
+- 每条批注只存 `targetId`（章节 / 页面 / 页面元素，id 空间全局唯一）。
+- **作用域派生**：锚章节 → 文档视图；锚页面/元素 → 原型视图。
+- **所属页面派生**：元素批注自动落到其所在页；页面批注就是该页；章节批注没有所属页面。
+- 导出时附加只读字段 `targetKind` / `targetLabel` / `scope` / `pageId`（全部由 `targetId` 算出），不写回 `spec.json`。
 - 字段与处理规则见 `references/annotation-rules.md`。
 
 ## 原型：多页面（prototype.pages）
@@ -62,38 +103,30 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
   "width": 1440,          // 页面分辨率（宽）
   "height": 900,          // 页面分辨率（高）
   "bg": "light",          // 页面底色：light|dark|blue|navy|slate|green|none 或任意 CSS 颜色
-  "theme": "light",       // 兜底主题：未设 bg 时按此推导 'light' | 'dark'
+  "theme": "light",       // 兜底主题：未设 bg 或 bg 是渐变时按此推导 'light' | 'dark'
   "present": "page",      // 呈现方式：page | modal | drawer-right | drawer-left
   "elements": [ /* 见下 */ ]
 }
 ```
 
-- `width/height` 即该页的**分辨率**。常用预设见 `scripts/spec-model.mjs` 的 `PAGE_PRESETS`：
+- `width/height` 即该页的**分辨率**。常用预设见 `assets/editor-template/src/constants.js` 的 `PAGE_PRESETS`：
   桌面 1440×900、数据大屏 1920×1080、平板 1024×768、手机 390×844、安卓 360×800；也可自定义。
 - 用户指定移动端分辨率时，按移动端尺寸建页，并用**单列纵向**布局摆放元素。
-- `bg` 决定这一页的**底色**，也决定**组件配色**：深底页上所有组件自动用深色面板与浅色文字，
-  白底页上自动用白卡片与深色文字。`bg` 接受语义 token（`light`/`dark`/`blue`/`navy`/`slate`/`green`/`none`）
-  或任意 CSS 颜色（`#0b1e33`、`linear-gradient(...)`）。**大屏不一定都是蓝色**，换别的深色照样成立。
+- `bg` 决定这一页的**底色**，也决定**组件配色**：深底页上组件自动用深色面板与浅色文字。
 - `present` 决定这一页被跳转进入时的形态：`page` 整页切换、`modal` 居中弹窗、
   `drawer-right` 右侧抽屉、`drawer-left` 左侧抽屉。弹窗与抽屉带遮罩、可动画进入，用 `link.type = "close"` 或返回关闭。
 
 ### 按钮交互：一个 `link` 覆盖全部形态
 
-真实后台里按钮点开的东西五花八门，但模型只用一个 `link` 表达：
-**跳转目标页 + 目标页自身的 `present`** 决定是换页、弹窗还是抽屉——不需要为每种弹窗定义新的交互类型。
+模型只用一个 `link` 表达：**跳转目标页 + 目标页自身的 `present`** 决定是换页、弹窗还是抽屉。
 
 ```jsonc
-// 打开「新增用户」居中弹窗：目标页 present = "modal"
-{ "link": { "type": "page", "pageId": "page-user-add" } }
-
-// 打开「详情」右侧抽屉：目标页 present = "drawer-right"
-{ "link": { "type": "page", "pageId": "page-user-detail" } }
-
-// 关闭当前弹窗 / 抽屉
-{ "link": { "type": "close" } }
+{ "link": { "type": "page", "pageId": "page-user-add" } }   // 目标页 present=modal → 打开弹窗
+{ "link": { "type": "page", "pageId": "page-user-detail" } }// 目标页 present=drawer-right → 打开抽屉
+{ "link": { "type": "close" } }                             // 关闭当前弹层
 ```
 
-组件内的每个按钮还能单独挂**热区**（`element.hotspots`），让「表格行操作」「卡片上的按钮」各自跳不同页或开不同弹窗：
+组件内的每个按钮还能单独挂**热区**（`element.hotspots`），让「表格行操作」「卡片上的按钮」各自跳不同页：
 
 ```jsonc
 "hotspots": [
@@ -104,19 +137,17 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 ]
 ```
 
-
 ### 页面元素（page.elements）
 
 两种 `kind`：
 
-**目录部件（`kind: "catalog"`）**，`catalogId` 指向条目 `id`，`type` 为其别名 `catalog:<id>`：
+**目录部件（`kind: "catalog"`）**，`catalogId` 指向条目 `id`：
 
 ```jsonc
 {
   "id": "el-1",
   "kind": "catalog",
   "catalogId": "comp-button",
-  "type": "catalog:comp-button",
   "x": 40, "y": 40, "w": 120, "h": 40,
   "props": { "text": "进入详情", "tone": "primary" },
   "link": { "type": "page", "pageId": "page-detail" },  // 可选：点击跳转
@@ -127,30 +158,25 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 }
 ```
 
-- `groupId`：**编辑器侧的组合关系**。同一页里 `groupId` 相同的元素点击任一成员即选中整组，
-  可整体复制 / 移动 / 微调 / 删除；粘贴时成员 id 与 groupId 都会换新，互不干扰。
-  未设置 `groupId` 的元素就是独立个体，复制时只复制它自己。导出页不渲染分组框，只按原坐标绘制。
-- `textStyles`：**按 `data-prop` 键覆盖文字样式**，键就是目录部件里 `field()` 的路径（如 `title`、`items.0.text`）。
-  支持 `fs`（6–300 的字号）、`color`（`#rgb` / `#rrggbb` / `rgb()` / `rgba()` / 颜色关键字）、
-  `weight`（`normal` / `bold` / `100`–`900`）。画布与静态导出用同一份实现落到 `data-prop` 文字的行内样式上，
-  因此**页面上每一处可编辑文字都能单独改字号与颜色**，且所见即所得。非法值会被丢弃，不会写进产物。
-
+- 元素不再带冗余的 `type` 字段：`kind + catalogId` 已足够。
+- `groupId`：同一页里 `groupId` 相同的元素点击任一成员即选中整组，可整体复制 / 移动 / 微调 / 删除；
+  粘贴时成员 id 与 groupId 都会换新。导出页不渲染分组框，只按原坐标绘制。
+- `textStyles`：按 `data-prop` 键覆盖文字样式（`fs` 6–300、`color`、`weight`），画布与导出共用同一份实现；
+  非法值会被丢弃。
 - `props` 是条目 `defaultProps` 的深拷贝，结构由条目自身的 `propSchema` 描述。
-- 条目清单与扩展方式见 `references/catalog.md`；预制组件见 `references/components.md`，图表见 `references/charts.md`。
+- 条目清单用 `node scripts/spec.mjs catalog` 打印；扩展方式见 `references/catalog.md`。
 
 **图片（`kind: "image"`）**：
 
 ```jsonc
 { "id": "el-9", "kind": "image", "x": 120, "y": 120, "w": 260, "h": 180,
-  "src": "ae/spec/20261128/system-mgmt-v1/assets/abc-logo.png", "alt": "Logo", "fit": "cover", "style": { "radius": 8 } }
+  "src": "assets/<文件名>.png", "alt": "Logo", "fit": "cover", "style": { "radius": 8 } }
 ```
 
-- `src` 支持：**项目根相对路径**（如 `ae/spec/<日期>/<需求名>/assets/` 下的图片）、`data:` URL。
-- `fit`：`cover` 或 `contain`；静态导出会把本地路径图片**内联为 data URL**。
+- `src` 支持：**工作区相对路径**（`assets/ 目录`）与 `data:` URL。绝对路径、越出工作区的路径视为缺失。
+- `fit`：`cover` 或 `contain`；静态导出会把本地图片**内联为 data URL**。
 
 ### 跳转交互（element.link）
-
-原型必备交互，挂在**任意元素**上：
 
 | `link.type` | 字段 | 语义 |
 |---|---|---|
@@ -163,49 +189,56 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 
 ### 按钮级交互（element.hotspots）
 
-一个组件元素内部可能有多个按钮（顶部导航的「首页 / 沸点 / 问答…」、标签页、侧边菜单等）。
-每个按钮可在元素上挂一个独立热区，坐标相对元素框：
+坐标相对元素框；`link` 结构与 `element.link` 相同；无 `link` 时热区只作标注。
+编辑器的「按钮 / 热区交互」可逐个增删热区，并对带 `items` 数组的组件一键生成每项热区。
+导出页把热区渲染为透明可点击区域；`checkRender` 会拦截越界热区与悬空跳转目标。
 
-```jsonc
-{
-  "id": "hs-1",
-  "label": "首页",
-  "x": 4, "y": 4, "w": 60, "h": 32,
-  "link": { "type": "page", "pageId": "page-home" }
-}
-```
+## 检查（checkRender + checkConsistency）
 
-- `link` 结构与 `element.link` 相同（`page` / `back` / `close`）；无 `link` 时热区只作标注。
-- 编辑器的「按钮 / 热区交互」可逐个增删热区，并对带 `items` 数组的组件一键生成每项热区。
-- 导出页把热区渲染为透明可点击区域；`checkRender` 会拦截越界热区与悬空跳转目标。
-## 渲染自检（checkRender）
+`checkRender` 对全部原型页面逐元素检查：目录元素可渲染且非空、无未知 `catalogId`、图片有 src、
+元素与热区未越出页面分辨率、`link.pageId` 指向的页面存在（`dangling-link`）。
 
-`scripts/spec-model.mjs` 的 `checkRender(spec, catalog)` 对全部原型页面逐元素检查：
-目录元素可渲染且非空、无未知 `catalogId`、图片有 `src`、元素未越出页面分辨率、
-`link.pageId` 指向的页面存在（悬空跳转记为 `dangling-link`）。
-`scripts/build-spec.mjs` 会把它并入告警；`scripts/preview.mjs` 用它做**绘制后验收**的门槛。
+`checkConsistency` 检查文档 / 原型 / 批注之间的关系：
+
+| 类型 | 说明 | 是否阻断 |
+|---|---|---|
+| `duplicate-section` | 章节 id 重复 | 是 |
+| `duplicate-page` | 页面 id 重复 | 是 |
+| `missing-page` | 章节 `pageIds` 指向不存在的页面 | 是 |
+| `missing-annotation-target` | 批注 `targetId` 不存在 | 是 |
+| `page-without-rule` | 页面既没有 `comp-rule` 也没有元素批注 | 否（提醒） |
+| `doc-visual-overlap` | 已关联原型的章节重复描述视觉细节 | 否（提醒） |
+
+`npm run check` 与 `npm run build` 都先跑这套检查；**有阻断项时 build 不写任何产物**。
+除一致性外，`check` 还会在「文档正文文件缺失」或「图片缺失 / 越界」时阻断：
+`docs/*.md` 是唯一真源，文件丢失不能静默当成空章节。
 
 ## id 与锚点
 
 - 章节、页面、页面元素共用一套 id 空间，全局唯一。
 - 批注只通过 `targetId` 引用 id，**不绑定坐标**；元素移动或改文本后锚点仍有效。
 - **删除锚点时同步删除批注**：编辑器删除元素 / 整页 / 章节时，锚定它的批注在同一次变更里一并移除，
-  撤销时一起恢复。只有外部导入的旧规格才可能出现悬空锚点，导出时标记为 `orphan`
-  （见 `references/annotation-rules.md`）。
+  撤销时一起恢复。手工改坏 `spec.json` 产生的悬空锚点会被 `check` 报为阻断项。
 
-## 目录（catalog）与素材目录
+## 目录（catalog）与工作区结构
 
 ```
-<项目根>/ae/spec/
-  <YYYYMMDD>/<需求名>/          需求工作区（多期 / 多版本隔离）
-    spec.json                   规格真源
-    assets/                     上传的图片素材（POST /api/upload 写入）
-    catalog/                    本期自定义组件（*.js，覆盖同名内置条目）
-    dist/                       静态导出产物
-    editor/                     编辑项目
+<项目根>/
+  ae/spec/
+    .editor/                    项目级编辑器：lib/ + catalog/ + src/ + tools/
+    <YYYYMMDD>/<需求名>/
+      spec.json                 目录与结构
+      docs/                     文档正文：一章一份 Markdown（唯一真源）
+      assets/                   图片素材（src 为工作区相对路径）
+      catalog/                  本期自定义组件（*.js，覆盖同名内置条目）
+      dist/
+        spec.html               自包含只读页面
+        spec.json               导出目录
+        <标题>-<日期>.zip        交付包（按需）
 ```
 
-- 内置目录：本技能 `assets/catalog/*.js`。
-- 本期目录：`<工作区>/catalog/*.js`，用户加文件即扩充；同名 `id` 覆盖内置层。
-- 缺失组件可用 `scripts/add-component.mjs --id <id> --label <名称>` 生成，或在编辑器组件库里点「＋ 新建自定义组件」。
+- 内置目录：编辑器模板 `assets/editor-template/catalog/*.js`，随 `.editor/` 一起分发。
+- 本期目录：`<工作区>/catalog/*.js`，加文件即扩充；同名 `id` 覆盖内置层。
+- 新增组件：`node scripts/spec.mjs component --id <id> --label <名称> --date … --name …`，
+  或在编辑器组件库底部展开「＋ 新建自定义组件」内联表单。
 - 契约与覆盖规则见 `references/catalog.md`。

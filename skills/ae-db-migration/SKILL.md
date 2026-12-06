@@ -1,7 +1,6 @@
 ---
 name: ae-db-migration
 description: 当用户要设计数据库表结构、写或改迁移脚本（Liquibase / Flyway / 原生 SQL）、加索引或改字段类型、做数据回填或订正、规划向前兼容或可回滚的结构变更，或在本地/测试库验证迁移时使用。触发词：数据库设计、表结构设计、建表、DDL、迁移、migration、changelog、Liquibase、Flyway、数据回填、补数、数据订正、数据修复、索引设计、约束设计、大表在线变更、向前兼容、回滚脚本、多引擎 DDL 差异（PostgreSQL / MySQL / Oracle）。Use when the user asks to design database schemas, write or review migration scripts (Liquibase, Flyway, raw SQL), backfill or correct data, plan backward-compatible or rollback-safe schema changes, or verify migrations on a local or test database.
-license: GPL-3.0-or-later
 compatibility: 需要目标数据库的客户端与迁移框架（Liquibase / Flyway / 数据库 CLI）；迁移与验证在本地或测试库执行，生产库默认只读
 metadata:
   author: ae-skills

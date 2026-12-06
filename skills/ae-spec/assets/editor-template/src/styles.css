@@ -255,6 +255,11 @@ button.danger { border-color: #f3c2c2; color: var(--danger); width: 100%; margin
 .doc-preview.md img.md-img { max-width: 100%; border-radius: 8px; display: block; margin: 8px 0; }
 .doc-preview.md a { color: var(--accent); }
 .doc-preview.md .md-table { overflow: auto; margin: 10px 0; }
+.doc-preview.md .md-mermaid { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: auto; text-align: center; }
+.doc-preview.md .md-mermaid svg { max-width: 100%; height: auto; }
+.doc-preview.md .md-mermaid-fallback { margin: 14px 0; padding: 10px 12px; border: 1px dashed #f59e0b; border-radius: 8px; background: #fffbeb; }
+.doc-preview.md .md-mermaid-note { color: #92400e; font-size: 12px; margin-bottom: 6px; }
+.doc-complement-hint { margin: 8px 0 0; padding: 8px 12px; border: 1px dashed #f59e0b; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 12px; line-height: 1.6; }
 .doc-preview.md table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .doc-preview.md th, .doc-preview.md td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; }
 .doc-preview.md th { background: #f2f4f8; }
@@ -362,6 +367,10 @@ button.danger { border-color: #f3c2c2; color: var(--danger); width: 100%; margin
 .catalog-item .item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .catalog-item small { color: #b3bac7; font-size: 10px; flex: 0 0 auto; font-family: ui-monospace, Consolas, monospace; }
 .upload-btn { width: 100%; margin-top: 12px; border-style: dashed; }
+.create-component { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.create-component input { width: 100%; }
+.create-actions { display: flex; gap: 6px; }
+.create-actions button { flex: 1; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 14px; }
 
 .canvas-area {

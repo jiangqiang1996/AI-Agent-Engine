@@ -1,7 +1,6 @@
 ---
 name: ae-qwen3-tts
 description: 当用户要把文字转成语音/音频、生成旁白或配音、克隆音色、设计音色，或提到 TTS、文字转音频、文字转语音、语音合成、配音、朗读音频、克隆声音、设计音色、量化、int8/int4、输出音频文件、text to speech、voice clone、voice design、quantization 时使用。Use when the user needs to turn text into speech or audio, generate narration/voice-over, clone a voice, design a voice timbre, or export audio files.
-license: GPL-3.0-or-later
 compatibility: 需要 Python 3.9+（运行本技能脚本）与首次运行的网络访问（ModelScope/HuggingFace 下载模型）。依赖 qwen-tts / torch / soundfile / modelscope / huggingface_hub，由 scripts/install.py 按需安装（非 npm 依赖）。推荐 NVIDIA GPU：检测到可用 GPU 时禁止 CPU 运行。ffmpeg 仅在参考音频为 m4a/aac 等格式时需要。量化是可选能力：torchao（CPU/GPU，int8/int4）、bitsandbytes（仅 CUDA）、optimum-quanto（CPU/GPU）、HQQ（CPU/GPU），由 scripts/install.py --quant 安装。
 metadata:
   version: "1.0.0"

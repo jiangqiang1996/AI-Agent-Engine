@@ -18,7 +18,7 @@ import { chromiumPath, launchBrowser, makeProject, killProcessTree, waitFor, SKI
 const HAS_BROWSER = Boolean(chromiumPath())
 const SKIP = HAS_BROWSER ? undefined : '本机没有 Chromium 内核浏览器，跳过编辑器 E2E'
 
-const { initEditor } = await import('../../scripts/init-editor.mjs')
+const { installEditor } = await import('../../assets/editor-template/lib/editor.mjs')
 
 /** 起一个进程并等它打印出可用 URL。
  *  直接调用 vite 可执行文件，避免 npm 中间层导致 kill 不掉子进程。 */
@@ -57,7 +57,7 @@ function spawnDev(editorDir, port) {
  */
 async function prepareEditor() {
   const project = makeProject()
-  const info = initEditor({ cwd: project.root, date: '20260101', name: 'req-e2e' })
+  const info = installEditor({ cwd: project.root, slug: 'spec', date: '20260101', name: 'req-e2e' })
   return { project, info }
 }
 
@@ -162,7 +162,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     assert.equal(edited, true, '应能找到可就地编辑的字段')
     await new Promise((done) => setTimeout(done, 1500))
 
-    const saved = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const saved = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     const savedEl = saved.prototype.pages[0].elements.find((el) => el.catalogId === 'comp-card')
     assert.equal(savedEl.props.title, 'E2E 改写的标题', '就地改字应实时写回 spec.json')
 
@@ -179,13 +179,14 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(bgChanged.ok, true, `应能找到底色选择器：${JSON.stringify(bgChanged)}`)
     await new Promise((done) => setTimeout(done, 1500))
-    const savedBg = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const savedBg = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     assert.equal(savedBg.prototype.pages[0].bg, 'blue', '切换底色应写入 spec.json')
     assert.equal(savedBg.prototype.pages[0].theme, 'dark', '深色底应同步 theme')
 
-    // 7) 构建接口可用（编辑器内导出只读页）
-    const build = await browser.evaluate('fetch("/api/build", { method: "POST" }).then(r => r.json())')
-    assert.equal(build.ok, true, '编辑器内构建接口应可用')
+    // 7) 载入接口可用（构建与检查走 CLI，编辑器不再重复入口）
+    const loadCheck = await browser.evaluate('fetch("/api/load").then(r => r.json())')
+    assert.equal(loadCheck.ok, true, '编辑器载入接口应可用')
+    assert.ok(loadCheck.spec && loadCheck.spec.prototype, '载入接口应返回规格')
 
     // 8) 每一处文字都能改字号：点中文字 → 面板改字号 → 写入 textStyles
     const styled = await browser.evaluate(`
@@ -210,7 +211,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(changedSize, true, '属性面板应有字号输入')
     await new Promise((done) => setTimeout(done, 1500))
-    const savedStyle = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const savedStyle = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     const styledEl = savedStyle.prototype.pages[0].elements.find((el) => el.textStyles && Object.keys(el.textStyles).length)
     assert.ok(styledEl, '文字样式应写入 spec.json')
     assert.equal(Object.values(styledEl.textStyles)[0].fs, 26, '字号覆盖应持久化')
@@ -229,7 +230,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     await new Promise((done) => setTimeout(done, 120))
     await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', ctrlKey: true }))`)
     await new Promise((done) => setTimeout(done, 1200))
-    const grouped = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const grouped = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     const pageElements = grouped.prototype.pages[0].elements
     const groupIds = new Set(pageElements.map((el) => el.groupId).filter(Boolean))
     assert.equal(groupIds.size, 1, '全选后组合应只产生一个 groupId')
@@ -240,7 +241,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     await new Promise((done) => setTimeout(done, 150))
     await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true }))`)
     await new Promise((done) => setTimeout(done, 1500))
-    const paged = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const paged = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     assert.equal(paged.prototype.pages.length, pagesBefore + 1, 'Ctrl+Shift+C / V 应粘贴出一个新页')
     const copiedPage = paged.prototype.pages[paged.prototype.pages.length - 1]
     const sourceGroup = pageElements[0].groupId
@@ -289,7 +290,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(renamed, true)
     await new Promise((done) => setTimeout(done, 1200))
-    const savedDoc = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const savedDoc = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     assert.equal(savedDoc.sections[0].title, 'E2E 章节标题', '改章节标题应写回 spec.json')
 
     const md = [
@@ -312,8 +313,11 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(mdEdited, true)
     await new Promise((done) => setTimeout(done, 1200))
-    const savedMd = JSON.parse(readFileSync(info.specPath, 'utf8'))
-    assert.equal(savedMd.sections[0].markdown, md, 'Markdown 正文应写回 spec.json')
+    const savedMd = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
+    const docModel = await import('../../assets/editor-template/lib/docs.mjs')
+    const docPath = join(info.workspace.dir, docModel.sectionDocFile(savedMd.sections[0]))
+    assert.equal(readFileSync(docPath, 'utf8'), md, 'Markdown 正文应写回 docs/*.md')
+    assert.equal('markdown' in savedMd.sections[0], false, 'spec.json 只存目录，不内嵌正文')
 
     const previewClicked = await browser.evaluate(`
       (() => {
@@ -336,7 +340,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     assert.equal(preview.table, true, 'Markdown 表格应渲染')
     assert.equal(preview.list, true, 'Markdown 列表应渲染')
 
-    // 12) 文档批注：关联页面 → 新建 → 改状态 → 点页面跳转
+    // 12) 文档批注：新建 → 改状态（锚点由章节派生，不再手填 pageId）
     const pageId = savedMd.prototype.pages[0].id
     const opened = await browser.evaluate(`
       (() => {
@@ -348,17 +352,6 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(opened, true, '应能展开文档批注抽屉')
     await new Promise((done) => setTimeout(done, 400))
-    const pagePicked = await browser.evaluate(`
-      (() => {
-        const select = document.querySelector('.doc-anno-panel .anno-page-select');
-        if (!select) return false;
-        select.value = ${JSON.stringify(pageId)};
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      })()
-    `)
-    assert.equal(pagePicked, true, '文档批注应能选择关联页面')
-    await new Promise((done) => setTimeout(done, 200))
 
     const draftFilled = await browser.evaluate(`
       (() => {
@@ -381,12 +374,12 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(created, true, '文档批注面板应能新建批注')
     await new Promise((done) => setTimeout(done, 1200))
-    const savedAnno = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const savedAnno = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     const target = savedAnno.annotations.find((item) => item.text === 'E2E 文档批注')
     assert.ok(target, '新建文档批注应写回 spec.json')
-    assert.equal(target.scope, 'document', '文档批注 scope 必须是 document')
     assert.equal(target.targetId, savedAnno.sections[0].id, '文档批注锚定章节')
-    assert.equal(target.pageId, pageId, '文档批注记录关联页面')
+    assert.equal('scope' in target, false, '批注不再写入冗余 scope')
+    assert.equal('pageId' in target, false, '批注不再写入冗余 pageId')
     assert.equal(target.status, 'open', '新批注默认未处理')
 
     const statusChanged = await browser.evaluate(`
@@ -402,32 +395,12 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(statusChanged, true, '文档批注应能改状态')
     await new Promise((done) => setTimeout(done, 1200))
-    const resolved = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const resolved = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     assert.equal(
       resolved.annotations.find((item) => item.id === target.id).status,
       'resolved',
       '文档批注状态变更应写回 spec.json',
     )
-
-    const jumpedToPage = await browser.evaluate(`
-      (() => {
-        const chip = document.querySelector('.doc-anno-panel .anno-page-chip');
-        if (!chip) return false;
-        chip.click();
-        return true;
-      })()
-    `)
-    assert.equal(jumpedToPage, true, '文档批注应提供关联页面跳转')
-    await new Promise((done) => setTimeout(done, 500))
-    const jumped = await browser.evaluate(`
-      (() => ({
-        onPrototype: !!document.querySelector('.stage'),
-        active: (document.querySelector('.proto-page.active') || document.querySelector('.stage') || {}).getAttribute
-          ? (document.querySelector('.proto-page.active') || {}).id || ''
-          : '',
-      }))()
-    `)
-    assert.equal(jumped.onPrototype, true, '点关联页面应跳到原型视图')
 
     // 回到文档视图，继续验证章节 ↔ 页面绑定
     await browser.evaluate(`
@@ -457,7 +430,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(unlinked, true, '已关联页面应提供取消关联')
     await new Promise((done) => setTimeout(done, 1200))
-    const afterUnlink = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const afterUnlink = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     assert.deepEqual(afterUnlink.sections[0].pageIds, [], '取消关联应写回空 pageIds')
 
     const linkPicked = await browser.evaluate(`
@@ -481,7 +454,7 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     `)
     assert.equal(linkAdded, true, '应有「关联」按钮')
     await new Promise((done) => setTimeout(done, 1200))
-    const linkedSpec = JSON.parse(readFileSync(info.specPath, 'utf8'))
+    const linkedSpec = JSON.parse(readFileSync(info.workspace.specPath, 'utf8'))
     assert.deepEqual(linkedSpec.sections[0].pageIds, [pageId], '章节关联页面应写回 spec.json')
 
     const jumpedChip = await browser.evaluate(`

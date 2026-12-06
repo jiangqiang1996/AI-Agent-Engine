@@ -92,20 +92,24 @@ const targetLabels = computed(() => {
   return map
 })
 
-/** 文档批注与元素批注分开：各自只在对应视图展示 */
-const pageLabels = computed(() => new Map(pages.value.map((p) => [p.id, p.name || p.id])))
+/** 文档批注与元素批注分开：按「锚点是什么」派生，不再手填 scope */
+const targetKindById = computed(() => {
+  const map = new Map()
+  for (const section of sections.value) map.set(section.id, 'section')
+  for (const p of pages.value) {
+    map.set(p.id, 'page')
+    for (const el of p.elements || []) map.set(el.id, 'element')
+  }
+  return map
+})
 const docAnnotations = computed(() =>
   (spec.value?.annotations || [])
-    .filter((a) => a && a.scope === 'document')
-    .map((a) => ({
-      ...a,
-      targetLabel: targetLabels.value.get(a.targetId) || '',
-      pageLabel: a.pageId ? (pageLabels.value.get(a.pageId) || a.pageId) : '',
-    })),
+    .filter((a) => a && targetKindById.value.get(a.targetId) === 'section')
+    .map((a) => ({ ...a, targetLabel: targetLabels.value.get(a.targetId) || '' })),
 )
 const protoAnnotations = computed(() =>
   (spec.value?.annotations || [])
-    .filter((a) => a && a.scope === 'prototype')
+    .filter((a) => a && targetKindById.value.get(a.targetId) !== 'section')
     .map((a) => ({ ...a, targetLabel: targetLabels.value.get(a.targetId) || '' })),
 )
 
@@ -388,14 +392,12 @@ const pageSections = computed(() => {
 
 /* ---------------- 批注编辑 ---------------- */
 function addAnnotation(input) {
-  const isDoc = view.value === 'document'
-  const anchor = isDoc ? docAnchor.value : protoAnchor.value
+  const anchor = view.value === 'document' ? docAnchor.value : protoAnchor.value
   const payload = input || {}
   const targetId = payload.targetId || (anchor && anchor.id)
   if (!targetId || !String(payload.text || '').trim()) return
   const annotation = {
     id: newId('anno'),
-    scope: isDoc ? 'document' : 'prototype',
     targetId,
     category: payload.category || 'issue',
     severity: payload.severity || 'minor',
@@ -405,11 +407,10 @@ function addAnnotation(input) {
     text: String(payload.text).trim(),
     replies: [],
   }
-  if (isDoc) annotation.pageId = payload.pageId || ''
   updateSpec((next) => {
     next.annotations = [...(next.annotations || []), annotation]
   })
-  setStatus(isDoc ? '已新增文档批注' : '已新增批注')
+  setStatus('已新增批注')
 }
 
 function updateAnnotation(id, patch) {
@@ -453,7 +454,6 @@ function addCatalogElement(id, x, y) {
     id: newId(),
     kind: 'catalog',
     catalogId: id,
-    type: `catalog:${id}`,
     x: clamp(Math.round(x), 0, Math.max(0, pw - w)),
     y: clamp(Math.round(y), 0, Math.max(0, ph - h)),
     w,
@@ -540,16 +540,16 @@ function onElementDblClick(el, event) {
 }
 
 /* ---------------- 自定义组件 ---------------- */
-async function createComponent() {
-  const id = window.prompt('组件 id（小写 kebab-case，如 comp-my-panel）', 'comp-my-panel')
-  if (!id || !id.trim()) return
-  const label = window.prompt('组件显示名', id.trim()) || id.trim()
+async function createComponent(payload) {
+  const id = String(payload && payload.id ? payload.id : '').trim()
+  if (!id) return
+  const label = String(payload && payload.label ? payload.label : '').trim() || id
   setStatus('正在生成组件…')
   try {
     const res = await fetch('/api/component', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: id.trim(), label, group: '本期自定义' }),
+      body: JSON.stringify({ id, label, group: '本期自定义' }),
     })
     const data = await res.json()
     if (!data.ok) throw new Error(data.error || '生成失败')
@@ -886,13 +886,10 @@ function removePage(id) {
     if (next.prototype.startPageId === id) next.prototype.startPageId = kept[0].id
     // 锚在整页或其元素上的批注随页面一起删除
     next.annotations = pruneAnnotations(next.annotations, goneTargets)
-    // 删页必须同一次变更里清掉引用：章节的 pageIds、文档批注的关联页面、其它元素的跳转目标
+    // 删页必须同一次变更里清掉引用：章节的 pageIds、其它元素的跳转目标
     for (const section of next.sections || []) {
       if (!Array.isArray(section.pageIds)) continue
       section.pageIds = section.pageIds.filter((pageId) => pageId !== id)
-    }
-    for (const annotation of next.annotations || []) {
-      if (annotation && annotation.scope === 'document' && annotation.pageId === id) annotation.pageId = ''
     }
     for (const keptPage of kept) {
       for (const element of keptPage.elements || []) {
@@ -1078,7 +1075,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @save="saveNow"
       @view-change="setView"
       @export-bundle="exporter.exportBundle"
-      @export-html="exporter.exportHtml"
       @export-png="exporter.exportPng"
       @export-svg="exporter.exportSvg"
     />
@@ -1116,14 +1112,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         class="doc-anno-panel"
         scope="document"
         :items="docAnnotations"
-        :pages="pages"
         :anchor="docAnchor"
         :anchor-label="docAnchor ? docAnchor.label : ''"
         @add="addAnnotation"
         @update="updateAnnotation"
         @remove="removeAnnotation"
         @reply="replyAnnotation"
-        @open-page="openPage"
       />
     </div>
 

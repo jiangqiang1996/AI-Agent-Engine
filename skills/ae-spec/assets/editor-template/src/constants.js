@@ -1,6 +1,6 @@
 /**
  * 页面底色预设：组件据此自动适配深/浅配色。
- * 与 scripts/spec-model.mjs 的 PAGE_BACKGROUNDS 保持一致。
+ * lib/model.mjs 直接透传这里的常量；静态导出与画布共用同一来源。
  */
 
 export const PAGE_BACKGROUNDS = {

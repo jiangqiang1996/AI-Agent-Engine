@@ -1,7 +1,6 @@
 ---
 name: ae-e2e-suite
 description: 当用户要从零或补建项目级 E2E 测试工程（测试分层、globalSetup/fixtures/helpers 基建、完整套件组织、覆盖率采集、CI 集成），或要系统性做 web/electron 双轨、多浏览器、移动端、视觉回归、网络 mock 的 E2E，或要对整套件失败做三源归因并修复时使用。触发词：E2E 工程、测试基建、测试分层、测试套件、端到端测试、覆盖率、CI 集成、视觉回归、多浏览器、移动端测试、electron 测试、Playwright 工程、golden、flaky 治理、验收测试。Use when setting up a project-level Playwright end-to-end test suite and its infrastructure, authoring regression or acceptance specs, collecting coverage, or triaging and automatically fixing end-to-end test failures.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 20+（随技能附带脚本的硬性预检口径为 ≥ 20；references/web-e2e.md 的 .env 加载用到 process.loadEnvFile，需 ≥ 20.12，低版本请自行解析 .env 写入 process.env）；目标项目需已引入 Playwright，或可执行 npm init playwright@latest；electron 目标需有可启动的构建产物入口；无头环境需 xvfb 或项目自有 E2E_HEADLESS 布线
 metadata:
   author: ae-skills

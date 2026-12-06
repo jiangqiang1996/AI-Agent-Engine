@@ -1,7 +1,6 @@
 ---
 name: ae-review
 description: 当用户要审查工作区改动/指定 diff/指定范围、做提交前或合并前质量把关、评审合并请求、上线前风险排查、代码走查，或说「review 我的改动」「帮我审这段 diff」「审查这个分支」时使用。触发词：代码审查、代码评审、review、审查 diff、审查变更、审查分支、合并请求评审、上线前审查、变更集质量把关、code review。产出含 id/severity/file/line/category/evidence/suggestion 的分级发现清单与「可合并 / 需修改后合并 / 阻塞」结论。Use when the user asks for a code review of a changeset, diff or merge request, wants findings with severity and concrete fixes, or says review my changes / help me review this diff.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 18+ 以运行 scripts/collect-diff.mjs（收集审查范围）；使用 git 只读读取变更集，需要目标目录已是 git 仓库；审查仅读代码，不修改任何业务代码，也不访问网络
 metadata:
   author: ae-skills

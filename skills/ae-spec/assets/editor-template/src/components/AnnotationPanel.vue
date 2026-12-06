@@ -3,8 +3,10 @@
  * 批注面板：查看 / 新建 / 编辑 / 回复 / 删除。
  *
  * 两处复用：
- *   - 原型视图：scope=prototype，锚定当前选中元素或页面，按当前页过滤；
- *   - 文档视图：scope=document，锚定当前章节，可记录关联页面并点击跳转。
+ *   - 原型视图：scope=prototype，锚定当前选中元素或页面；
+ *   - 文档视图：scope=document，锚定当前章节。
+ *
+ * 批注只记录 `targetId`：作用域由「锚点是什么」派生，不再手填 scope / 关联页面。
  */
 import { computed, ref, watch } from 'vue'
 
@@ -13,14 +15,13 @@ const props = defineProps({
   anchor: { type: Object, default: null },
   anchorLabel: { type: String, default: '' },
   scope: { type: String, default: 'prototype' },
-  pages: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['add', 'update', 'remove', 'reply', 'open-page'])
+const emit = defineEmits(['add', 'update', 'remove', 'reply'])
 
 const onlyCurrent = ref(false)
 const replyDrafts = ref({})
-const draft = ref({ category: 'issue', severity: 'minor', text: '', pageId: '' })
+const draft = ref({ category: 'issue', severity: 'minor', text: '' })
 
 const documentScope = computed(() => props.scope === 'document')
 const visible = computed(() => {
@@ -33,7 +34,6 @@ watch(
   () => props.anchor && props.anchor.id,
   () => {
     onlyCurrent.value = false
-    draft.value = { ...draft.value, pageId: '' }
   },
 )
 
@@ -46,9 +46,8 @@ function add() {
     category: draft.value.category,
     severity: draft.value.severity,
     text,
-    pageId: documentScope.value ? (draft.value.pageId || '') : '',
   })
-  draft.value = { category: draft.value.category, severity: draft.value.severity, text: '', pageId: '' }
+  draft.value = { category: draft.value.category, severity: draft.value.severity, text: '' }
 }
 
 function reply(annotation) {
@@ -92,10 +91,6 @@ function reply(annotation) {
           <option value="minor">minor</option>
         </select>
       </div>
-      <select v-if="documentScope" v-model="draft.pageId" class="anno-page-select" title="记录这条文档批注对应的原型页，可空">
-        <option value="">关联页面（可选）</option>
-        <option v-for="page in pages" :key="page.id" :value="page.id">{{ page.name || page.id }}</option>
-      </select>
       <textarea v-model="draft.text" rows="2" placeholder="写一条批注…" :disabled="!canAdd" />
       <button :disabled="!canAdd || !draft.text.trim()" @click="add">＋ 新建批注</button>
     </div>
@@ -132,16 +127,6 @@ function reply(annotation) {
           :value="item.text"
           @input="emit('update', item.id, { text: $event.target.value })"
         />
-
-        <button
-          v-if="documentScope && item.pageId"
-          class="anno-page-chip"
-          type="button"
-          :title="`跳到原型页面「${item.pageLabel || item.pageId}」`"
-          @click="emit('open-page', item.pageId)"
-        >
-          关联页面 · {{ item.pageLabel || item.pageId }} ↗
-        </button>
 
         <ul v-if="(item.replies || []).length" class="anno-replies">
           <li v-for="r in item.replies" :key="r.id">

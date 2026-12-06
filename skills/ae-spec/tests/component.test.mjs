@@ -6,13 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { scaffoldComponent, componentSource, COMPONENT_ID_RE } from '../scripts/component-scaffold.mjs'
-import { loadCatalog, workspaceDirs } from '../scripts/spec-model.mjs'
-import { runBuild } from '../scripts/build-spec.mjs'
+import { scaffoldComponent, componentSource, COMPONENT_ID_RE } from '../assets/editor-template/lib/scaffold.mjs'
+import { loadCatalog } from '../assets/editor-template/lib/model.mjs'
+import { workspaceDirs } from '../assets/editor-template/lib/paths.mjs'
+import { runBuild } from '../assets/editor-template/lib/build.mjs'
 
 function tempRoot() {
   return mkdtempSync(join(tmpdir(), 'spec-component-'))
 }
+
+const WORK = { slug: 'spec', date: '20260101', name: 'req-a' }
 
 test('组件 id 规则与脚手架源码：字段齐全、语法可编译', () => {
   assert.equal(COMPONENT_ID_RE.test('comp-my-panel'), true)
@@ -31,7 +34,7 @@ test('组件 id 规则与脚手架源码：字段齐全、语法可编译', () =
 test('组件显示名含引号 / 注释符时，生成的模块仍是合法 JS', async () => {
   const root = tempRoot()
   try {
-    const dirs = workspaceDirs(root, { date: '20260101', name: 'req-a' })
+    const dirs = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'req-a' })
     const name = "Bob's */ 面板"
     const result = scaffoldComponent({ dir: dirs.catalogDir, id: 'comp-tricky', name, group: "组's" })
 
@@ -50,7 +53,7 @@ test('组件显示名含引号 / 注释符时，生成的模块仍是合法 JS',
 test('scaffoldComponent 在需求工作区生成组件，拒绝覆盖与非法 id', () => {
   const root = tempRoot()
   try {
-    const dirs = workspaceDirs(root, { date: '20260101', name: 'req-a' })
+    const dirs = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'req-a' })
     const result = scaffoldComponent({ dir: dirs.catalogDir, id: 'comp-my-panel', name: '我的面板' })
     assert.equal(result.file, join(dirs.catalogDir, 'comp-my-panel.js'))
     assert.ok(existsSync(result.file))
@@ -71,9 +74,9 @@ test('scaffoldComponent 在需求工作区生成组件，拒绝覆盖与非法 i
 test('工作区目录隔离：同一项目的不同日期 / 需求互不覆盖', () => {
   const root = tempRoot()
   try {
-    const a = workspaceDirs(root, { date: '20260101', name: 'phase-a' })
-    const b = workspaceDirs(root, { date: '20260101', name: 'phase-b' })
-    const c = workspaceDirs(root, { date: '20260202', name: 'phase-a' })
+    const a = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'phase-a' })
+    const b = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'phase-b' })
+    const c = workspaceDirs(root, { slug: 'spec', date: '20260202', name: 'phase-a' })
     const dirs = new Set([a.dir, b.dir, c.dir])
     assert.equal(dirs.size, 3)
     assert.equal(a.catalogDir.includes(join('20260101', 'phase-a', 'catalog')), true)
@@ -83,14 +86,14 @@ test('工作区目录隔离：同一项目的不同日期 / 需求互不覆盖',
   }
 })
 
-test('本期自定义组件参与目录合并，并能在导出里按 catalog:<id> 预渲染', async () => {
+test('本期自定义组件参与目录合并，并能在导出里按 catalogId 预渲染', async () => {
   const root = tempRoot()
   try {
-    const dirs = workspaceDirs(root, { date: '20260101', name: 'req-a' })
+    const dirs = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'req-a' })
     mkdirSync(dirs.dir, { recursive: true })
     scaffoldComponent({ dir: dirs.catalogDir, id: 'comp-my-panel', name: '我的面板' })
 
-    const catalog = await loadCatalog({ projectRoot: root, date: dirs.date, name: dirs.name })
+    const catalog = await loadCatalog({ projectDir: dirs.catalogDir })
     const entry = catalog.entries.get('comp-my-panel')
     assert.ok(entry, '自定义组件应被加载')
     assert.equal(entry.layer, 'project')
@@ -127,13 +130,13 @@ test('本期自定义组件参与目录合并，并能在导出里按 catalog:<i
       annotations: [],
     }
     writeFileSync(dirs.specPath, JSON.stringify(spec, null, 2))
-    const built = await runBuild({ cwd: root, date: dirs.date, name: dirs.name })
-    assert.equal(built.renderCheck.problems.length, 0)
+    const built = await runBuild({ workspace: dirs })
+    assert.equal(built.render.problems.length, 0)
     assert.ok(built.htmlPath.startsWith(dirs.distDir))
     assert.match(readFileSync(built.htmlPath, 'utf8'), /面板标题/)
 
     // 另一个工作区不受影响
-    const other = workspaceDirs(root, { date: '20260101', name: 'req-b' })
+    const other = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'req-b' })
     assert.equal(existsSync(other.specPath), false)
   } finally {
     rmSync(root, { recursive: true, force: true })

@@ -5,20 +5,19 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { runBuild } from '../../scripts/build-spec.mjs'
-import { loadCatalog, makeCatalogElement } from '../../scripts/spec-model.mjs'
+import { runBuild } from '../../assets/editor-template/lib/build.mjs'
+import { loadCatalog, makeCatalogElement } from '../../assets/editor-template/lib/model.mjs'
+import { workspaceDirs } from '../../assets/editor-template/lib/paths.mjs'
 import { SKILL_DIR } from './helpers.mjs'
 
 /** 加载真实目录，返回构造工具 */
 export async function catalogFor() {
   const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog') })
-  const model = await import(pathToFileURL(join(SKILL_DIR, 'scripts', 'spec-model.mjs')).href)
-  const defaultPage = model.defaultPage
+  const model = await import(pathToFileURL(join(SKILL_DIR, 'assets', 'editor-template', 'lib', 'model.mjs')).href)
 
   /**
    * 造一个目录元素。
    * el(catalogId, x, y, props, link, id, extra)
-   * props 会与条目默认值合并（由 makeCatalogElement 负责），并支持 extra.hotspots。
    */
   function el(catalogId, x, y, props = {}, link = null, id = null, extra = {}) {
     const def = catalog.entries.get(catalogId)
@@ -33,12 +32,16 @@ export async function catalogFor() {
     })
   }
 
-  return { model, catalog, defaultPage, el }
+  return { model, catalog, el }
 }
 
 /** 构建规格并返回构建结果 */
-export const WORK = { date: '20260101', name: 'case' }
+export const WORK = { slug: 'spec', date: '20260101', name: 'case' }
+
+export function workspaceFor(root) {
+  return workspaceDirs(root, WORK)
+}
 
 export async function buildSpec(root) {
-  return runBuild({ cwd: root, date: WORK.date, name: WORK.name })
+  return runBuild({ workspace: workspaceFor(root) })
 }

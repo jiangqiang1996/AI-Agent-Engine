@@ -1,7 +1,6 @@
 ---
 name: ae-integration-test
 description: 集成测试的编写、执行与失败闭环——跨接口/跨模块业务流程编排、认证与鉴权、真实数据库集成。当用户要按业务流程写集成测试、对一组接口做联调、先登录再测试、对某需求做真库验证，或提到集成测试、接口联调、业务流程测试、接口边界测试、@SpringBootTest、真实库测试、真库测试、连数据库测试、Testcontainers、Docker Compose 测试、外部测试环境、集成测试覆盖率、integration test、business flow test、real database test 等触发词时使用。Use when the user needs integration tests, business flow orchestration across multiple endpoints, authentication flows, real-database Spring Boot integration tests or interface boundary coverage.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 18+（scripts/triage.mjs、scripts/api-smoke.mjs、scripts/lib/gate.mjs 与流程脚本使用原生 fetch）；Spring Boot 真库集成还需 Python 3（scripts/ 下的 realtest 引擎）与 Docker，或（无 Docker 时）一个可访问的外部测试环境地址；被测服务需可访问
 metadata:
   author: ae-skills

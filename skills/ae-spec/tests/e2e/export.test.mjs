@@ -9,22 +9,20 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
-import { catalogFor, WORK } from './fixtures.mjs'
+import { catalogFor, workspaceFor } from './fixtures.mjs'
 import { buildSpec } from './fixtures.mjs'
-import { chromiumPath, launchBrowser, makeProject, serveDir } from './helpers.mjs'
+import { chromiumPath, launchBrowser, makeProject, waitFor } from './helpers.mjs'
 
 const HAS_BROWSER = Boolean(chromiumPath())
 /** node:test 会把任何 truthy 的 skip 值当作跳过；只有 undefined 才真正执行 */
 const SKIP = HAS_BROWSER ? undefined : '本机没有 Chromium 内核浏览器（Edge/Chrome），跳过浏览器 E2E'
 
-/** 统一准备：建项目 → 构建 → 起服务 → 起浏览器。
- *  任何一步失败都就地释放已占用的资源，避免残留浏览器/端口导致测试挂住。 */
+/** 统一准备：建项目 → 构建 → 以 file:// 打开自包含页面 → 起浏览器。
+ *  任何一步失败都就地释放已占用的资源，避免残留浏览器导致测试挂住。 */
 async function openApp(t, specFactory) {
   const project = makeProject()
-  let server = null
   let browser = null
 
   const teardown = async () => {
@@ -36,30 +34,21 @@ async function openApp(t, specFactory) {
       }
       browser = null
     }
-    if (server) {
-      try {
-        await server.close()
-      } catch {
-        /* 同上 */
-      }
-      server = null
-    }
     project.cleanup()
   }
 
   try {
     const spec = await specFactory(project.root)
-    const specDir = join(project.root, 'ae', 'spec', WORK.date, WORK.name)
-    mkdirSync(specDir, { recursive: true })
-    writeFileSync(join(specDir, 'spec.json'), JSON.stringify(spec, null, 2))
+    const model = await import('../../assets/editor-template/lib/docs.mjs')
+    model.writeWorkspaceSpec(workspaceFor(project.root), spec)
     const result = await buildSpec(project.root)
-    assert.equal(result.renderCheck.problems.length, 0, '构建期渲染自检应为 0 问题')
+    assert.equal(result.render.problems.length, 0, '构建期渲染自检应为 0 问题')
+    assert.equal(result.ok, true, '构建检查应通过')
 
-    server = await serveDir(join(project.root, 'ae', 'spec', WORK.date, WORK.name, 'dist'))
     browser = await launchBrowser()
-    await browser.goto(`${server.url}/spec.html`)
+    await browser.goto(pathToFileURL(result.htmlPath).href)
     t.after(teardown)
-    return { browser, url: server.url, result }
+    return { browser, url: pathToFileURL(result.htmlPath).href, result }
   } catch (error) {
     await teardown()
     throw error
@@ -275,7 +264,7 @@ test('E2E：原型/文档视图切换与批注过滤', { skip: SKIP }, async (t)
       id: 'sec-1',
       title: '第一章',
       pageIds: ['pg'],
-      markdown: '## 第一章\n\n这是文档段落。',
+      markdown: '## 第一章\n\n这是文档段落。\n\n```mermaid\nflowchart TD\n  A[开始] --> B[结束]\n```',
     }
     return {
       meta: { title: 'E2E 视图', version: '1.0.0', updatedAt: new Date().toISOString() },
@@ -295,12 +284,12 @@ test('E2E：原型/文档视图切换与批注过滤', { skip: SKIP }, async (t)
   // 默认原型视图：只显示元素批注
   const protoAnno = await browser.evaluate(`
     (() => {
-      const cards = [...document.querySelectorAll('[data-anno-jump]')];
-      return cards.filter(c => !c.hidden).map(c => ({ id: c.getAttribute('data-anno-jump'), scope: c.getAttribute('data-anno-scope') }));
+      const cards = [...document.querySelectorAll('[data-anno-target]')];
+      return cards.filter(c => !c.hidden).map(c => ({ id: c.getAttribute('data-anno-target'), kind: c.getAttribute('data-anno-kind') }));
     })()
   `)
-  assert.equal(protoAnno.some((item) => item.id === 'b1' && item.scope === 'prototype'), true, '原型视图应显示元素批注')
-  assert.equal(protoAnno.some((item) => item.scope === 'document'), false, '原型视图不应显示文档批注')
+  assert.equal(protoAnno.some((item) => item.id === 'b1' && item.kind === 'prototype'), true, '原型视图应显示元素批注')
+  assert.equal(protoAnno.some((item) => item.kind === 'document'), false, '原型视图不应显示文档批注')
 
   // 切到文档视图：只显示文档批注
   await browser.evaluate('document.querySelector(\'[data-view-btn="doc"]\').click()')
@@ -308,29 +297,42 @@ test('E2E：原型/文档视图切换与批注过滤', { skip: SKIP }, async (t)
   assert.equal(docView, 'doc', '应切到文档视图')
   const docAnno = await browser.evaluate(`
     (() => {
-      const cards = [...document.querySelectorAll('[data-anno-jump]')];
-      return cards.filter(c => !c.hidden).map(c => ({ id: c.getAttribute('data-anno-jump'), scope: c.getAttribute('data-anno-scope') }));
+      const cards = [...document.querySelectorAll('[data-anno-target]')];
+      return cards.filter(c => !c.hidden).map(c => ({ id: c.getAttribute('data-anno-target'), kind: c.getAttribute('data-anno-kind') }));
     })()
   `)
   assert.equal(docAnno.length, 1, '文档视图只显示文档批注')
-  assert.equal(docAnno[0].scope, 'document')
+  assert.equal(docAnno[0].kind, 'document')
   assert.equal(docAnno[0].id, 'sec-1')
+  await waitFor(async () => await browser.evaluate('document.querySelector(".view-doc .md h2") !== null'))
   const docMarkdown = await browser.evaluate('(document.querySelector(".view-doc .md") || {}).innerHTML || ""')
-  assert.ok(docMarkdown.includes('<h2>第一章</h2>'), '文档正文应按 Markdown 渲染')
+  assert.ok(docMarkdown.includes('<h2>第一章</h2>'), '文档正文应在构建期内嵌并按 Markdown 渲染')
+  assert.ok(docMarkdown.includes('md-mermaid'), 'Mermaid 图应在导出页渲染为 SVG')
+  assert.ok(docMarkdown.includes('<svg class="mermaid-svg"'), 'Mermaid 应输出内联 SVG，而不是代码块')
+  const protoOutlineVisible = await browser.evaluate(`
+    (() => {
+      const layout = document.querySelector('.layout');
+      layout.setAttribute('data-view', 'proto');
+      const outline = document.querySelector('.outline');
+      return outline ? getComputedStyle(outline).display !== 'none' && outline.offsetParent !== null : false;
+    })()
+  `)
+  assert.equal(protoOutlineVisible, false, '原型视图不应展示需求文档目录')
 
-  // 文档批注的「关联页面」要能跳到原型对应页
+  // 文档章节的「对应原型」按钮应能跳到原型页
+  await browser.evaluate('document.querySelector(\'[data-view-btn="doc"]\').click()')
   const pageJump = await browser.evaluate(`
     (() => {
-      const btn = document.querySelector('.anno-page[data-page-jump]');
+      const btn = document.querySelector('.sec-page-link[data-goto]');
       if (!btn) return { ok: false };
       btn.click();
       return { ok: true, layout: document.querySelector('.layout').getAttribute('data-view') };
     })()
   `)
-  assert.equal(pageJump.ok, true, '文档批注应渲染关联页面跳转')
-  assert.equal(pageJump.layout, 'proto', '点关联页面应切到原型视图')
+  assert.equal(pageJump.ok, true, '文档章节应渲染对应原型入口')
+  assert.equal(pageJump.layout, 'proto', '点对应原型应切到原型视图')
   const jumpedPage = await browser.evaluate('document.querySelector(".proto-page.active").getAttribute("data-page")')
-  assert.equal(jumpedPage, 'pg', '应定位到关联的原型页')
+  assert.equal(jumpedPage, 'pg', '应定位到章节关联的原型页')
 })
 
 test('E2E：移动端分辨率按比例适配且不横向溢出', { skip: SKIP }, async (t) => {

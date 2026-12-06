@@ -214,15 +214,6 @@ const SCENARIOS = [
     },
   },
   {
-    title: 'frontmatter 的 license 不是字符串',
-    skill: 'ae-grill',
-    expect: /license 必须是字符串/,
-    apply(root) {
-      const file = join(root, 'skills', 'ae-grill', 'SKILL.md')
-      writeFileSync(file, readFileSync(file, 'utf8').replace('license: GPL-3.0-or-later', 'license: 12345'))
-    },
-  },
-  {
     title: 'allowed-tools 用逗号分隔',
     skill: 'ae-grill',
     expect: /不能用逗号/,

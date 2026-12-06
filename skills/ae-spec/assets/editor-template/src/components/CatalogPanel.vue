@@ -17,6 +17,9 @@ const emit = defineEmits(['add', 'upload', 'create-component'])
 
 const keyword = ref('')
 const fileRef = ref(null)
+const creating = ref(false)
+const draftId = ref('comp-')
+const draftLabel = ref('')
 /** 折叠状态：默认全部展开，只记住用户主动收起的 */
 const collapsed = ref(new Set())
 
@@ -58,6 +61,15 @@ function onFile(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
   if (file) emit('upload', file)
+}
+
+function submitCreate() {
+  const id = draftId.value.trim()
+  if (!id) return
+  emit('create-component', { id, label: draftLabel.value.trim() || id })
+  creating.value = false
+  draftId.value = 'comp-'
+  draftLabel.value = ''
 }
 </script>
 
@@ -104,13 +116,21 @@ function onFile(event) {
     </div>
 
     <button class="upload-btn" @click="pickFile">＋ 上传图片</button>
-    <button class="upload-btn" title="在当前需求工作区的 catalog 下新建一个组件" @click="emit('create-component')">
+    <button class="upload-btn" title="在当前需求工作区的 catalog 下新建一个组件" @click="creating = !creating">
       ＋ 新建自定义组件
     </button>
+    <form v-if="creating" class="create-component" @submit.prevent="submitCreate">
+      <input v-model="draftId" type="text" placeholder="组件 id（comp-my-panel）" spellcheck="false" />
+      <input v-model="draftLabel" type="text" placeholder="显示名（可空）" />
+      <div class="create-actions">
+        <button type="submit" :disabled="!draftId.trim()">生成</button>
+        <button type="button" @click="creating = false">取消</button>
+      </div>
+    </form>
     <input ref="fileRef" type="file" accept="image/*" hidden @change="onFile" />
     <p class="hint">
       拖拽组件到画布，或点击加到画布中心；双击文字就地改写；拖动元素移动，右下角手柄缩放；
-      Ctrl+C / Ctrl+V 复制粘贴，Ctrl+Z 撤销。
+      快捷键与工具栏等价（见顶部「⌨ 快捷键」）。
     </p>
   </aside>
 </template>

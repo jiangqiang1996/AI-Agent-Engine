@@ -129,11 +129,11 @@ ae/logs/<skill-slug>/       # 日志
 | `MAX_DESCRIPTION_LENGTH` | 1024 | frontmatter `description` |
 | `MAX_COMPATIBILITY_LENGTH` | 500 | frontmatter `compatibility` |
 | `MAX_BODY_LINES` | 500 | SKILL.md 正文行数（超了是 WARN 不是 ERROR） |
-| `ALLOWED_FRONTMATTER` | 6 个字段 | `name` `description` `license` `compatibility` `metadata` `allowed-tools` |
+| `ALLOWED_FRONTMATTER` | 5 个字段 | `name` `description` `compatibility` `metadata` `allowed-tools` |
 | `SKILL_NAME_PREFIX` | `ae-` | 技能目录名 |
 | `NAME_PATTERN` | `^[a-z0-9]+(-[a-z0-9]+)*$` | `name` 字符集 |
 
-这些数值与 [Agent Skills 规范](https://agentskills.io/specification)一致。
+这些数值上限与 [Agent Skills 规范](https://agentskills.io/specification)一致；frontmatter 字段按本仓库约定收敛为上述 5 个。
 
 ---
 

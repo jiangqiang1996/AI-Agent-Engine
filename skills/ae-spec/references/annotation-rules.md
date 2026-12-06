@@ -1,26 +1,37 @@
-# 批注规则（文档批注 + 元素批注）
+# 批注规则（单一锚点）
 
-批注是「人留下的、锚定到需求章节或原型元素的问题/建议/确认/待办」。这套规则同时服务人（在编辑器里处理）
-与 AI（读取结构化清单后批量处理），并由 `scripts/build-spec.mjs` 原样导出为
-`<工作区>/dist/annotation-rules.json`，供其它流程直接消费。
+批注是「人留下的、锚定到需求章节 / 原型页面 / 页面元素的问题、建议、确认或待办」。
+这套规则同时服务人（在编辑器里处理）与 AI（读取 `spec.json` 的结构化批注后批量处理），
+并在导出的 `spec.html` 中按视图与当前页过滤展示。
 
-## 两种作用域
+## 一条批注只记一个锚点
 
-| scope | 锚点 | 展示位置 | 额外字段 |
-|---|---|---|---|
-| `document` | 需求章节（`section.id`） | 文档视图右侧「文档批注」抽屉 | `pageId` 可选，记录对应原型页 |
-| `prototype` | 页面 / 元素 / 热区 | 原型视图右侧「批注」页签 | 无 |
+| 锚点 `targetId` | 属于 | 展示位置 |
+|---|---|---|
+| 章节 `section.id` | 文档 | 文档视图「文档批注」抽屉 |
+| 页面 `page.id` | 原型 | 原型视图右侧「批注」页签，跟着该页显示 |
+| 元素 `element.id` | 原型 | 原型视图，跟着元素所在页显示 |
 
-两类批注**互不混显**，通过文档批注的 `pageId` 跳转到原型页。
+- **不存 `scope`、不存 `pageId`**：作用域看锚点是章节还是页面/元素；所属页面看元素在哪个页面。
+  这两项在读取时派生，避免手填值与真实结构不一致。
+- 文档批注不再单独记录「关联页面」：章节与原型页的关系由 `section.pageIds` 唯一承载。
+- 导出的只读字段：`scope`（`document` / `prototype`）、`pageId`、`targetKind`、`targetLabel`。
+
+## 互补原则
+
+批注是三件产物里**只记录未决信息**的那一件，不与文档 / 原型抢内容：
+
+- **批注写**：还没有结论的问题、评审分歧、缺陷、改进建议、待确认项（以及确认后的结论）。
+- **批注不写**：已经写进文档的业务规则与验收标准、原型上已经画清楚的布局与样式、页面的逐步操作说明。
+- 同一件事的归属：需要长期保留的结论 → 文档；页面必须遵守的约束 → 原型里的 `comp-rule`；尚未定的问题 → 批注。
+- 批注处理完成后应把结论回写文档或原型，再把批注置 `resolved`；不要把「结论」长期留在批注里。
 
 ## 字段定义
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | string | 是 | 批注唯一 id |
-| `scope` | enum | 是 | `document` / `prototype` |
-| `targetId` | string | 是 | 文档批注锚章节 id；元素批注锚页面 / 元素 / 热区 id |
-| `pageId` | string | 否 | 仅文档批注：关联的原型页 id，用于点击跳转 |
+| `targetId` | string | 是 | 章节 / 页面 / 页面元素 id（全局唯一） |
 | `category` | enum | 是 | `issue` / `suggestion` / `confirm` / `todo` |
 | `severity` | enum | 是 | `blocker` / `major` / `minor` |
 | `status` | enum | 是 | `open` / `resolved` / `wontfix` |
@@ -29,19 +40,12 @@
 | `text` | string | 是 | 批注正文 |
 | `replies` | array | 否 | 回复串，元素为 `{id,author,createdAt,text}` |
 
-导出时每个批注会附加 `targetLabel`（锚点可读标签）、`pageLabel` / `pageJump`（文档批注的页面跳转）
-与 `orphan`（锚点是否失效）等只读字段。
-
 ## 锚点语义
 
 - 批注绑定 **id**，不绑定坐标。
-- 可锚定对象：需求章节、原型页面、页面元素 / 热区（id 空间全局唯一）。
-- 文档批注的 `pageId` 只是「关联页面」，锚点仍是章节；`pageId` 指向不存在的页面 → `missing-annotation-page`。
 - 元素被移动、缩放或修改文本时，锚点仍然有效（`targetId` 不变）。
 - **删除锚点时同步删除批注**：删除元素 / 整页 / 章节时，锚定它的批注在同一次变更里一起移除；
-  撤销时一起恢复。删除页面时，文档批注的 `pageId` 会被清空而不是删掉批注。
-- 只有**从外部导入的旧规格**里已经悬空的批注才会在导出中标记 `orphan: true`，
-  在 `annotations.json` 的 `orphans` 与静态页面的「孤立批注」区单列。
+  撤销时一起恢复。`targetId` 不存在的批注由 `check` 报 `missing-annotation-target`（阻断构建）。
 
 ## 处理规则
 
@@ -58,32 +62,14 @@
 
 ## AI 消费规则
 
-读取 `<工作区>/dist/annotations.json` 后：
+读取 `<工作区>/spec.json` 的 `annotations` 后：
 
-1. 按 `severity` 从高到低聚合（`blocker` → `major` → `minor`）。
-2. 逐条给出「采纳 / 驳回 / 待确认」结论，并把结论回写到元素的规格文本与批注 `status`。
+1. 按严重度从高到低聚合（`blocker` → `major` → `minor`）；锚点类型决定回写位置（章节正文 / 页面规则 / 原型）。
+2. 逐条给出「采纳 / 驳回 / 待确认」结论，并把结论回写到规格文本与批注 `status`。
 3. `blocker` 与 `major` **不得忽略**：要么闭环（改需求/改设计并置 `resolved`），
    要么升级为一条新的 `blocker` 批注并说明阻塞原因。
-4. 对 `orphan` 批注，先确认锚点元素是否被替换：能重新挂载就改 `targetId`，否则置 `wontfix` 并说明。
-5. 处理完成后重新导出，确保 `annotations.json` 的 `counts.byStatus` 与页面一致。
+4. 锚点失效（`check` 报 `missing-annotation-target`）时，先确认对应章节/页面/元素是否被替换：
+   能重新挂载就改 `targetId`，否则删除该批注并说明。
+5. 处理完成后重新构建，确保 `spec.html` 里的批注状态与实际一致。
 
-## 导出的规则结构
-
-`annotation-rules.json` 采用 JSON Schema 风格：
-
-```jsonc
-{
-  "version": "1.0.0",
-  "title": "页面批注规则",
-  "anchorSemantics": { "binding": "id", "orphan": "...", "targetIdSpace": ["section", "block", "prototype-page", "prototype-element"] },
-  "fields": {
-    "type": "object",
-    "required": ["id", "targetId", "category", "severity", "status", "text"],
-    "properties": { "category": { "enum": ["issue", "suggestion", "confirm", "todo"] }, "..." : {} }
-  },
-  "handling": { "blocker": "...", "major": "...", "minor": "..." },
-  "aiConsumption": { "steps": ["..."], "mustResolve": ["blocker", "major"] }
-}
-```
-
-字段与枚举的完整取值以脚本 `scripts/build-spec.mjs` 的 `buildAnnotationRules()` 为准。
+批注字段、枚举与锚点语义以本节与 `assets/editor-template/lib/model.mjs` 的实现为准。

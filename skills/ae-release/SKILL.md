@@ -1,7 +1,6 @@
 ---
 name: ae-release
 description: 当用户要把实现完成的代码构建与打包、容器化（Dockerfile / Compose）、搭建或修改 CI/CD 流水线、发布到 dev/staging/prod 环境、做滚动/蓝绿/金丝雀发布，或发布失败要回滚时使用。触发词：部署、发布、上线、构建、打包、制品、版本号、Dockerfile、容器化、镜像、CI、CD、流水线、pipeline、制品仓库、蓝绿、金丝雀、灰度、滚动发布、回滚、rollback、release、deploy、build、artifact、containerize、canary、blue-green。产出构建/容器化/流水线/发布/回滚的可执行步骤与证据。Use when the user needs to build, containerize, wire up CI/CD, release to an environment, or roll back a failed release.
-license: GPL-3.0-or-later
 compatibility: 运行随附预检脚本需要 Node.js 20+，纯标准库、零外部依赖。构建、容器化与流水线按目标项目实际工具链执行，需所在环境具备对应 CLI（容器引擎、编排 CLI、流水线运行器等）；本技能只产出计划与模板，不随包安装这些工具。
 metadata:
   author: ae-skills

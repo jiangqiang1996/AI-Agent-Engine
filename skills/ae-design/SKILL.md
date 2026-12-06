@@ -1,7 +1,6 @@
 ---
 name: ae-design
 description: 当用户要做新系统/新模块的架构设计、既有系统的重构与拆分、接口契约设计、数据模型设计、非功能设计、技术选型对比，或要写架构决策记录（ADR）、把需求转成可实施的设计方案时使用。触发词：架构设计、系统设计、架构方案、模块划分、依赖方向、技术选型、接口设计、API 设计、契约设计、数据建模、数据库设计、数据模型、非功能设计、可观测性设计、安全设计、容量规划、高可用、降级方案、ADR、架构决策记录、部署拓扑、微服务拆分、单体拆分、重构方案、architecture design、system design、API design、data model、ADR。产出设计文档与 Mermaid 图，每项决策写明取舍与风险，可直接被下游实现使用。Use when the user asks for architecture or system design, module decomposition, dependency direction, technology selection, API contract design, data model or schema design, non-functional design, or an architecture decision record (ADR).
-license: GPL-3.0-or-later
 compatibility: 纯 Markdown 技能，无脚本、无外部依赖；设计图用 Mermaid 文本表达；任何支持 Agent Skills 规范的宿主即可运行
 metadata:
   author: ae-skills

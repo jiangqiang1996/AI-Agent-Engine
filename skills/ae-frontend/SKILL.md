@@ -1,7 +1,6 @@
 ---
 name: ae-frontend
 description: 当用户要新建/还原前端页面或组件、按设计稿或截图做视觉还原、实现复杂交互逻辑、接入真实接口、搭建状态管理，或要诊断修复页面视觉错位/样式错误、交互失效、状态 bug、接口联调失败、无障碍问题时使用。触发词：前端、页面、组件、样式、布局、CSS、响应式、视觉还原、设计稿、交互、状态管理、接口联调、无障碍、a11y、页面报错、错位、点不动、frontend、component、layout、styling。内置无人值守闭环：静态检查 → 分层测试 → 三源归因 → 自动修复 → 回归 → 视觉验证 → 交付门槛，直到可交付。Use when the user asks to build new frontend pages or components, restore a design from mockups, implement interaction logic, integrate real APIs, set up state management, or diagnose and fix broken layout, styling, interaction, state management, API integration or accessibility issues.
-license: GPL-3.0-or-later
 compatibility: 需要 Node.js 18+ 以运行 scripts/lib/gate.mjs（交付门槛）与标准 Playwright（npx playwright）做视觉验证和 DOM 诊断；其余依赖由被开发/被修复项目的既有技术栈决定
 metadata:
   author: ae-skills
