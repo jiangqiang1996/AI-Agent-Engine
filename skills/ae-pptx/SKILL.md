@@ -100,7 +100,7 @@ officecli help pptx set shape          # 只看 set 可用的属性
 
 ## 设计系统
 
-不使用固定模板。每次生成前，AI 根据内容主题、受众和场景**临时设计一套配色方案**，全程统一遵循。配色设计指南见 `references/design-templates.md`。
+不使用固定模板。每次生成前，AI 根据内容主题、受众和场景**临时设计一套配色方案**，全程统一遵循。配色设计指南见 `references/design-templates.md`；去 AI 味（文字与版式）见 `references/anti-ai-flavor.md`。
 
 ### 配色方案设计（生成流程第一步）
 
@@ -200,7 +200,8 @@ officecli help pptx set shape          # 只看 set 可用的属性
 - **禁止每页结尾一句总结口号**（"各归其位"、"即门禁"、"全绿才允许提交"）。
 - **卡片说明只写事实**：不写"高内聚低耦合，零依赖起步"这类形容词并列，写"每个技能目录可独立拷走使用"。
 - 封面副标题给**具体信息**（数量、范围、用途），不要写"面向……的……合集"这种套话。
-- 完整 AI 味清单见 [配色设计指南](references/design-templates.md) 的「AI Tell 禁令」。
+- **版式同样有 AI 味**：每页同一骨架、三张等宽卡片、彩虹卡片、emoji 图标、紫蓝渐变都是 AI Tell；骨架要轮换。
+- 完整清单与改写规则见 [去 AI 味设计指南](references/anti-ai-flavor.md)。
 
 ## 章节与主题一致性
 
@@ -304,7 +305,7 @@ officecli add deck.pptx '/slide[3]' --type picture --prop src=ae/pptx/assets/cha
 2. 分章节 + 设计配色方案 → 确定章节数、每章主题色与版式骨架，设计配色+字号层级，全程遵循
 3. 能力探测 + 内容图形化规划 → 先跑 `generate-image.mjs --check` 列出可用模式，再逐页判定"这页该画什么图"，产出配图清单（每页至少一个视觉元素）
 4. 生成配图 → 按规则选模式：HTML→SVG（能用 HTML 做好时必做）/ 文生图 / 图生图 / 图片编辑；生图结果必须目视检查
-5. 逐页设计 → 先定图形再写文字，计算精确坐标，每个文本 shape 必须显式设置 w 和 h
+5. 逐页设计 → 先定图形再写文字，文案过一遍去 AI 味清单，计算精确坐标，每个文本 shape 必须显式设置 w 和 h
 6. batch 批量生成 → create + add slide + add shapes + add pictures
 7. HTML 计算验证 → view html + scripts/validate-deck.mjs
 8. 修复循环 → 发现偏差则 set/remove/add 修复（最多 3 轮）
@@ -386,10 +387,18 @@ node <技能目录>/scripts/validate-deck.mjs --html ae/pptx/deck.html
 | 页面过重 | 浅底正文页的深色块面积 > 35% 版面（用 `--max-dark-ratio` 调整） |
 | 节奏单调 | 连续 > 3 页使用同一条通栏色带（用 `--max-same-band` 调整）——每页都"黑底白字"会翻页疲劳 |
 | 深色页过多 | 深色页占总页数 > 40%（用 `--max-dark-page-ratio` 调整）——深色是节奏点，不是背景 |
+| AI 味文案 | 命中套话词 / 占位文本 / emoji / 感叹号堆叠 / 疑问式标题（用 `--max-ai-hits`、`--ai-allow` 调整） |
+| 标题套式 | 多页使用「X：Y」式冒号标题（全文上限 1 页） |
+| 版式雷同 | 连续多页版式骨架完全相同（形状几何一致，用 `--max-same-layout` 调整） |
+| 三卡套式 | 三张等宽卡片占页面比例 > 40%（用 `--max-three-card-ratio` 调整）——AI 默认布局 |
+| 彩虹卡片 | 同组卡片跨 3 个以上色相，拼凑感 |
+| 字体过多 | 全文出现的字体家族 > 4 种（用 `--max-fonts` 调整） |
 
 常用参数：`--max-lines 10`（内容行预算）、`--min-gap 90`（底部留白上限）、`--text-area-ratio 0.4`（文字面积占比上限）、
 `--max-dark-ratio 0.35`（深色面积上限）、`--max-dark-page-ratio 0.4`（深色页占比上限）、
 `--max-same-band 3`（同色带连续页数上限）、`--cwd <项目根>`（相对路径与报告落盘的基准）、`--json`（结构化输出）。
+去 AI 味参数：`--max-ai-hits 0`（允许的 AI 味命中数）、`--ai-allow "词1,词2"`（放行指定套话词）、`--allow-emoji`、
+`--max-same-layout 1`（允许的连续同骨架页数）、`--max-three-card-ratio 0.4`、`--max-fonts 4`。
 报告同时落到 `ae/pptx/tmp/deck-validation.txt`。
 
 > **溢出判定按"换行后需要的块高"算，不是"整段宽度"**。
@@ -437,7 +446,8 @@ HTML 计算验证发现问题时：
 2. `set` 修改属性（特别是补 `w`/`h`）或 `add`/`remove` 调整元素
 3. 文字过密或纯文字页 → 拆页、把段落改成卡片/图表/配图，不要只调字号
 4. 文字占比过高 → 把成段的说明改成流程图/树状图/图表
-5. 重新 HTML 验证；每页最多 3 轮修复，超过则标注"需人工复查"
+5. AI 味文案 → 按 [去 AI 味设计指南](references/anti-ai-flavor.md) 改成具体名词、数字或可验证事实；版式雷同 → 换骨架
+6. 重新 HTML 验证；每页最多 3 轮修复，超过则标注"需人工复查"
 
 ## 驻留模式与落盘
 
@@ -482,6 +492,7 @@ officecli view deck.pptx outline
 12. **生成后必须三层验证** — `view html` + `validate-deck.mjs`、`view issues`、`view screenshot --grid`
 13. **不确定时用 help** — `officecli help pptx shape` 查看完整属性
 14. **改完记得落盘** — 驻留模式下交付文件前先 `save` 或 `close`
+15. **去 AI 味** — 文案写事实、版式换骨架；生成后过一遍 [去 AI 味设计指南](references/anti-ai-flavor.md) 的自检清单
 
 ## 产物与日志
 

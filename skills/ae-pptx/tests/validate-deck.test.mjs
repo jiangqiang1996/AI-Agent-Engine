@@ -29,12 +29,13 @@ after(() => {
 })
 
 /** 生成一个 shape 片段（text 用 \n 分段时渲染成多个 <div class="para">） */
-function shape({ path, left, top, width, height, text = '', fontSize = 12, fill = null, lineHeight = 1.4 }) {
+function shape({ path, left, top, width, height, text = '', fontSize = 12, fill = null, lineHeight = 1.4, fontFamily = null }) {
   const background = fill ? `background:#${fill};` : 'background:transparent;'
+  const font = fontFamily ? `font-family:${fontFamily};` : ''
   const paras = text === ''
     ? '<div class="para" style="font-size:18pt;line-height:1.22"><span>&nbsp;</span></div>'
     : String(text).split('\n')
-      .map((line) => `<div class="para" style="font-size:${fontSize}pt;line-height:${lineHeight}">${line}</div>`)
+      .map((line) => `<div class="para" style="font-size:${fontSize}pt;line-height:${lineHeight};${font}">${line}</div>`)
       .join('')
   return `<div class="shape" data-path="${path}" style="left:${left}pt;top:${top}pt;width:${width}pt;height:${height}pt;${background}padding:0pt"><div class="shape-text valign-top">${paras}</div></div>`
 }
@@ -78,7 +79,7 @@ describe('validate-deck', () => {
   it('正常页面通过校验', () => {
     const result = run([
       shape({ path: '/slide[1]/shape[1]', left: 0, top: 0, width: 960, height: 50, fill: '0B1F3A' }),
-      shape({ path: '/slide[1]/shape[2]', left: 30, top: 12, width: 400, height: 30, text: '标题文字' }),
+      shape({ path: '/slide[1]/shape[2]', left: 30, top: 12, width: 400, height: 30, text: '季度营收对比' }),
       shape({ path: '/slide[1]/shape[3]', left: 50, top: 80, width: 400, height: 100, fill: 'EAF6F9' }),
       shape({ path: '/slide[1]/shape[4]', left: 70, top: 100, width: 300, height: 24, text: '卡片说明文字' }),
     ])
@@ -202,6 +203,150 @@ describe('validate-deck', () => {
     const result = spawnSync(process.execPath, [CLI, '--html', file], { encoding: 'utf8' })
     assert.equal(result.status, 1)
     assert.match(result.stdout, /深色页过多/)
+  })
+
+  /* ---------------- 去 AI 味 ---------------- */
+
+  it('检测 AI 味套话', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 400, height: 40, text: '全面赋能业务闭环' }),
+    ])
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /AI味文案/)
+    assert.match(result.stdout, /赋能/)
+  })
+
+  it('--ai-allow 放行指定套话词', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 400, height: 40, text: '全面赋能业务闭环' }),
+    ], ['--ai-allow', '赋能,闭环'])
+    assert.doesNotMatch(result.stdout, /AI味文案/)
+  })
+
+  it('--max-ai-hits 放宽命中上限', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 400, height: 40, text: '赋能闭环' }),
+    ], ['--max-ai-hits', '2'])
+    assert.doesNotMatch(result.stdout, /AI味文案/)
+  })
+
+  it('检测占位文本', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 400, height: 40, text: 'Lorem ipsum dolor sit amet' }),
+    ])
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /占位文本/)
+  })
+
+  it('检测 emoji', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 400, height: 40, text: '三步完成 🚀' }),
+    ])
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /emoji/)
+  })
+
+  it('检测疑问式标题', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 30, top: 12, width: 400, height: 30, text: '为什么要分层？', fontSize: 22 }),
+      shape({ path: '/slide[1]/shape[2]', left: 50, top: 80, width: 200, height: 60, fill: 'EAF6F9' }),
+    ])
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /疑问式标题/)
+  })
+
+  it('检测冒号式标题连用', () => {
+    const pages = [1, 2].map((n) => ({
+      shapes: [
+        shape({ path: `/slide[${n}]/shape[1]`, left: 30, top: 12, width: 400, height: 30, text: `第 ${n} 章：标题`, fontSize: 22 }),
+        shape({ path: `/slide[${n}]/shape[2]`, left: 50, top: 80, width: 200, height: 60, fill: 'EAF6F9' }),
+      ],
+    }))
+    const result = runDeck(pages)
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /标题套式/)
+  })
+
+  it('检测版式雷同（连续多页同一骨架）', () => {
+    const pages = [1, 2, 3].map((n) => ({
+      shapes: [
+        shape({ path: `/slide[${n}]/shape[1]`, left: 50, top: 80, width: 200, height: 100, fill: 'EAF6F9' }),
+        shape({ path: `/slide[${n}]/shape[2]`, left: 300, top: 80, width: 300, height: 100, fill: 'F0F4FF' }),
+        shape({ path: `/slide[${n}]/shape[3]`, left: 50, top: 220, width: 400, height: 40, fill: '0B1F3A' }),
+      ],
+    }))
+    const strict = runDeck(pages)
+    assert.equal(strict.status, 1)
+    assert.match(strict.stdout, /版式雷同/)
+
+    const loose = runDeck(pages, ['--max-same-layout', '3'])
+    assert.doesNotMatch(loose.stdout, /版式雷同/)
+  })
+
+  it('检测三卡套式', () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => ({
+      shapes: [
+        shape({ path: `/slide[${n}]/shape[1]`, left: 50, top: 80, width: 260, height: 120, fill: 'EAF6F9' }),
+        shape({ path: `/slide[${n}]/shape[2]`, left: 330, top: 80, width: 260, height: 120, fill: 'EAF6F9' }),
+        shape({ path: `/slide[${n}]/shape[3]`, left: 610, top: 80, width: 260, height: 120, fill: 'EAF6F9' }),
+      ],
+    }))
+    const result = runDeck(pages)
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /三卡套式/)
+  })
+
+  it('三卡页不足 3 页时不判三卡套式', () => {
+    const pages = [
+      {
+        shapes: [
+          shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 260, height: 120, fill: 'EAF6F9' }),
+          shape({ path: '/slide[1]/shape[2]', left: 330, top: 80, width: 260, height: 120, fill: 'EAF6F9' }),
+          shape({ path: '/slide[1]/shape[3]', left: 610, top: 80, width: 260, height: 120, fill: 'EAF6F9' }),
+        ],
+      },
+      {
+        shapes: [
+          shape({ path: '/slide[2]/shape[1]', left: 50, top: 80, width: 300, height: 120, fill: 'EAF6F9' }),
+          shape({ path: '/slide[2]/shape[2]', left: 380, top: 80, width: 180, height: 120, fill: 'F0F4FF' }),
+        ],
+      },
+      {
+        shapes: [
+          shape({ path: '/slide[3]/shape[1]', left: 50, top: 80, width: 200, height: 100, fill: 'EAF6F9' }),
+          shape({ path: '/slide[3]/shape[2]', left: 270, top: 80, width: 200, height: 100, fill: 'F0F4FF' }),
+          shape({ path: '/slide[3]/shape[3]', left: 490, top: 80, width: 200, height: 100, fill: 'EAF6F9' }),
+          shape({ path: '/slide[3]/shape[4]', left: 710, top: 80, width: 200, height: 100, fill: 'F0F4FF' }),
+        ],
+      },
+    ]
+    const result = runDeck(pages)
+    assert.doesNotMatch(result.stdout, /三卡套式/)
+  })
+
+  it('检测彩虹卡片', () => {
+    const result = run([
+      shape({ path: '/slide[1]/shape[1]', left: 50, top: 80, width: 200, height: 100, fill: 'FDE2E4' }),
+      shape({ path: '/slide[1]/shape[2]', left: 270, top: 80, width: 200, height: 100, fill: 'E2F0CB' }),
+      shape({ path: '/slide[1]/shape[3]', left: 490, top: 80, width: 200, height: 100, fill: 'CDE7F0' }),
+    ])
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /彩虹卡片/)
+  })
+
+  it('检测字体过多', () => {
+    const fonts = ['Microsoft YaHei', 'Arial', 'Georgia', 'Consolas', 'SimSun']
+    const result = run(fonts.map((font, index) => shape({
+      path: `/slide[1]/shape[${index + 1}]`,
+      left: 50,
+      top: 80 + index * 30,
+      width: 400,
+      height: 24,
+      text: `第 ${index + 1} 行`,
+      fontFamily: font,
+    })))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /字体过多/)
   })
 
   /* ---------------- 调参项 ---------------- */

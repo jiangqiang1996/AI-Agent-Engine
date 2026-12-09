@@ -15,11 +15,19 @@
  *  10. 页面过重      浅底页面的深色填充面积 > 35%（大面积深色块压得慌）
  *  11. 节奏单调      连续多页使用同一条通栏色带（每页都"黑底白字"）
  *  12. 深色页过多    深色页占总页数 > 40%（深色应是节奏点，不是背景）
+ *  13. AI 味文案     命中套话词表 / 占位文本 / emoji / 感叹号堆叠 / 疑问式标题
+ *  14. 标题套式      多页使用「X：Y」式冒号标题（全文上限 1 页）
+ *  15. 版式雷同      连续多页使用同一版式骨架（形状几何完全一致）
+ *  16. 三卡套式      三张等宽卡片占页面比例过高（AI 默认布局）
+ *  17. 彩虹卡片      同组卡片跨 3 个以上色相（拼凑感）
+ *  18. 字体过多      全文出现的字体家族超过上限
  *
  * 用法：
  *   node scripts/validate-deck.mjs --html ae/pptx/deck.html
  *   node scripts/validate-deck.mjs --html ae/pptx/deck.html --max-lines 12 --json
  *   node scripts/validate-deck.mjs --html deck.html --cwd <项目根>
+ *   node scripts/validate-deck.mjs --html deck.html --ai-allow "生态,闭环" --max-ai-hits 2 --allow-emoji
+ *   node scripts/validate-deck.mjs --html deck.html --max-same-layout 2 --max-fonts 5
  *
  * 退出码：0 通过 / 1 发现问题
  */
@@ -39,6 +47,36 @@ const FRAME_BOTTOM = 470
 const CONTENT_AREA = 860 * 435
 
 /* ------------------------------------------------------------------ *
+ * 去 AI 味的词表与阈值
+ * ------------------------------------------------------------------ */
+/** 中文套话词：命中即提示改写（具体清单同步在 references/anti-ai-flavor.md） */
+const AI_PHRASES_ZH = [
+  '赋能', '闭环', '抓手', '势能', '心智', '破局', '出圈', '组合拳', '护城河', '飞轮',
+  '砥砺', '行稳致远', '守正创新', '新范式', '底层逻辑', '顶层设计', '数字化转型',
+  '一站式', '全方位', '多维度', '全链路', '深度融合', '助力', '打造', '引领',
+  '重塑', '颠覆', '革命性', '智慧化', '标杆', '蓝图', '极致', '丝滑', '无感',
+]
+/** 英文套话词：不区分大小写，按子串计 */
+const AI_PHRASES_EN = [
+  'leverage', 'seamless', 'robust', 'cutting-edge', 'game-changer', 'game changer',
+  'unlock', 'empower', 'elevate', 'unleash', 'streamline', 'holistic', 'innovative',
+  'transformative', 'revolutionize', 'revolutionise', 'delve', 'tapestry',
+  "in today's fast-paced world", "it's worth noting",
+]
+/** 占位文本：没写完的模板痕迹 */
+const AI_PLACEHOLDERS = [
+  /lorem ipsum/i, /\bacme\b/i, /\bjane doe\b/i, /\bjohn doe\b/i,
+  /示例文本/, /这里是标题/, /标题文字/, /待补充/, /\bTODO\b/, /\bTBD\b/,
+]
+/** emoji（含默认 emoji 呈现的符号）；©®™ 不算 */
+const EMOJI = /\p{Extended_Pictographic}/gu
+/** 通用族名不参与"字体过多"计数 */
+const GENERIC_FONTS = new Set([
+  'sans-serif', 'serif', 'monospace', 'system-ui', 'inherit', 'initial',
+  'ui-sans-serif', 'ui-serif', 'ui-monospace', '-apple-system', 'cursive', 'fantasy',
+])
+
+/* ------------------------------------------------------------------ *
  * 参数
  * ------------------------------------------------------------------ */
 function parseArgs(argv) {
@@ -51,6 +89,10 @@ function parseArgs(argv) {
     maxDarkRatio: 0.35,
     maxDarkPageRatio: 0.4,
     maxSameBand: 3,
+    maxAiHits: 0,
+    maxSameLayout: 1,
+    maxThreeCardRatio: 0.4,
+    maxFonts: 4,
   }
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]
@@ -126,6 +168,108 @@ function luminance(hex) {
   if (value.length < 6) return 255
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16))
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** HEX → HSL（h 0~360，s/l 0~1） */
+function hexToHsl(hex) {
+  const value = String(hex ?? '').replace('#', '')
+  if (value.length < 6) return null
+  const r = parseInt(value.slice(0, 2), 16) / 255
+  const g = parseInt(value.slice(2, 4), 16) / 255
+  const b = parseInt(value.slice(4, 6), 16) / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  const d = max - min
+  if (d === 0) return { h: 0, s: 0, l }
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0)
+  else if (max === g) h = (b - r) / d + 2
+  else h = (r - g) / d + 4
+  return { h: h * 60, s, l }
+}
+
+/** 字体族归一化：取第一个族名、去引号、小写 */
+function normalizeFontFamily(value) {
+  let first = String(value).split(',')[0].trim()
+  if (first.startsWith('"') || first.startsWith("'")) {
+    first = first.replace(/^['"]+|['"]+$/g, '')
+  } else {
+    first = first.split(/["']/)[0].trim()
+  }
+  return first.toLowerCase()
+}
+
+/** 标题类文本：字号够大、只有一个段落、长度像标题 */
+function isTitleLike(shape) {
+  return Boolean(shape.fontSize && shape.fontSize >= 20 && shape.paras.length === 1 && shape.paras[0].length <= 40)
+}
+
+/** 内容区形状（排除页眉/页脚框架与整页背景） */
+function contentAreaShapes(shapes) {
+  return shapes.filter((s) =>
+    s.top >= FRAME_TOP && s.top + s.height <= 505 && s.width < 950 && s.height < 520)
+}
+
+/** 版式骨架签名：只看无文字的图形，按相对位置量化，忽略文字长度差异 */
+function layoutSignature(shapes) {
+  const content = contentAreaShapes(shapes).filter((s) => s.paras.length === 0 && !s.isPicture)
+  if (content.length < 3) return null
+  const minX = Math.min(...content.map((s) => s.left))
+  const minY = Math.min(...content.map((s) => s.top))
+  const quantize = (value) => Math.round(value / 10) * 10
+  return content
+    .map((s) => `${quantize(s.left - minX)},${quantize(s.top - minY)},${quantize(s.width)},${quantize(s.height)}`)
+    .sort()
+    .join('|')
+}
+
+/** 卡片类形状：内容区里中等大小、有填充的矩形 */
+function cardShapes(shapes) {
+  return contentAreaShapes(shapes).filter((s) =>
+    s.paras.length === 0 && !s.isPicture && s.fill &&
+    s.width >= 80 && s.width <= 900 && s.height >= 40 && s.height <= 400)
+}
+
+/** 三张等宽等高、同一水平线的卡片（AI 最爱布局） */
+function detectThreeCards(shapes) {
+  const cards = cardShapes(shapes)
+  if (cards.length !== 3) return false
+  const [a, b, c] = [...cards].sort((p, q) => p.left - q.left)
+  const near = (x, y) => Math.abs(x - y) <= 2
+  return near(a.width, b.width) && near(b.width, c.width) &&
+    near(a.height, b.height) && near(b.height, c.height) &&
+    near(a.top, b.top) && near(b.top, c.top)
+}
+
+/** 同尺寸卡片组里出现 3 个以上色相 → 返回最大色相跨度，否则 null */
+function detectRainbowCards(shapes) {
+  const groups = new Map()
+  for (const card of cardShapes(shapes)) {
+    const key = `${Math.round(card.width / 10)}x${Math.round(card.height / 10)}`
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(card)
+  }
+  for (const group of groups.values()) {
+    if (group.length < 3) continue
+    const hues = group
+      .map((card) => hexToHsl(card.fill))
+      .filter((hsl) => hsl && hsl.s >= 0.15 && hsl.l >= 0.15 && hsl.l <= 0.95)
+      .map((hsl) => hsl.h)
+    if (hues.length < 3) continue
+    const buckets = new Set(hues.map((h) => Math.round(h / 30) % 12))
+    if (buckets.size < 3) continue
+    let spread = 0
+    for (let i = 0; i < hues.length; i += 1) {
+      for (let j = i + 1; j < hues.length; j += 1) {
+        const diff = Math.abs(hues[i] - hues[j])
+        spread = Math.max(spread, Math.min(diff, 360 - diff))
+      }
+    }
+    if (spread >= 90) return Math.round(spread)
+  }
+  return null
 }
 
 /**
@@ -232,6 +376,9 @@ function parsePage(page) {
 
     const sizes = [...inner.matchAll(/font-size:([\d.]+)pt/g)].map((m) => Number(m[1]))
     const lineHeights = [...inner.matchAll(/line-height:([\d.]+)/g)].map((m) => Number(m[1]))
+    const fonts = [...inner.matchAll(/font-family\s*:\s*([^;]+)/gi)]
+      .map((m) => normalizeFontFamily(m[1]))
+      .filter((font) => font && !GENERIC_FONTS.has(font))
     const fill = cssColor(style, 'background')
     const isPicture = attrs.includes('class="picture"') || /<img\b/.test(inner)
 
@@ -244,12 +391,59 @@ function parsePage(page) {
       paras,
       fontSize: sizes.length ? Math.max(...sizes) : null,
       lineHeight: lineHeights.length ? Math.max(...lineHeights) : 1.4,
+      fonts,
       hasFill: Boolean(fill),
       fill: fill ? fill.slice(1) : null,
       isPicture,
     })
   }
   return { shapes, background }
+}
+
+/** 把 AI 味命中项汇总成一行说明 */
+function describeAiHits(hits) {
+  const counts = new Map()
+  for (const hit of hits) counts.set(hit.term, (counts.get(hit.term) ?? 0) + 1)
+  const parts = [...counts.entries()].map(([term, count]) => (count > 1 ? `${term}×${count}` : term))
+  return parts.length > 6 ? `${parts.slice(0, 6).join('、')} 等 ${parts.length} 种` : parts.join('、')
+}
+
+/**
+ * 扫描一页文字的 AI 味。
+ * @returns {{hits: Array<{term: string, path: string}>, colonTitle: boolean}}
+ */
+function scanAiText(textShapes, options) {
+  const hits = []
+  const allow = options.aiAllow ?? new Set()
+  let exclamations = 0
+  let colonTitle = false
+  for (const shape of textShapes) {
+    for (const para of shape.paras) {
+      const lower = para.toLowerCase()
+      for (const phrase of AI_PHRASES_ZH) {
+        if (!allow.has(phrase) && para.includes(phrase)) hits.push({ term: phrase, path: shape.path })
+      }
+      for (const phrase of AI_PHRASES_EN) {
+        if (!allow.has(phrase) && lower.includes(phrase)) hits.push({ term: phrase, path: shape.path })
+      }
+      for (const matcher of AI_PLACEHOLDERS) {
+        const found = para.match(matcher)
+        if (found) hits.push({ term: `占位文本「${found[0]}」`, path: shape.path })
+      }
+      if (!options.allowEmoji) {
+        for (const match of para.replace(/[©®™]/g, '').matchAll(EMOJI)) {
+          hits.push({ term: `emoji ${match[0]}`, path: shape.path })
+        }
+      }
+      exclamations += (para.match(/[!！]/g) || []).length
+      if (isTitleLike(shape)) {
+        if (/[?？]\s*$/.test(para)) hits.push({ term: '疑问式标题', path: shape.path })
+        if (/：|:\s/.test(para)) colonTitle = true
+      }
+    }
+  }
+  if (exclamations >= 2) hits.push({ term: `感叹号 ×${exclamations}`, path: '' })
+  return { hits, colonTitle }
 }
 
 /* ------------------------------------------------------------------ *
@@ -396,6 +590,27 @@ function validateSlide(shapes, options) {
     })
   }
 
+  // 13) AI 味文案：套话词 / 占位文本 / emoji / 感叹号堆叠 / 疑问式标题
+  const { hits: aiHits, colonTitle } = scanAiText(textShapes, options)
+  if (aiHits.length > options.maxAiHits) {
+    problems.push({
+      type: 'AI味文案',
+      detail: `命中 ${aiHits.length} 处（上限 ${options.maxAiHits}）：${describeAiHits(aiHits)}——换成具体名词、数字或可验证事实`,
+    })
+  }
+
+  // 14) 彩虹卡片：同尺寸卡片组跨多个色相 = 拼凑感
+  const rainbowSpread = detectRainbowCards(shapes)
+  if (rainbowSpread !== null) {
+    problems.push({
+      type: '彩虹卡片',
+      detail: `同组卡片最大色相跨度 ${rainbowSpread}°（≥90° 判为拼凑色）——同章卡片只用同一色相的明度变体`,
+    })
+  }
+
+  // 字体家族（deck 级汇总）
+  const fonts = [...new Set(shapes.flatMap((s) => s.fonts))]
+
   // 通栏色带（页眉/页脚）颜色，用于节奏检查
   const bands = shapes
     .filter((s) => s.fill && s.width >= 950 && (s.top < 60 || s.top + s.height > 505))
@@ -409,6 +624,11 @@ function validateSlide(shapes, options) {
     darkRatio,
     bands,
     background: pageBackground,
+    aiHits,
+    colonTitle,
+    fonts,
+    signature: layoutSignature(shapes),
+    threeCards: detectThreeCards(shapes),
     ...summarize(body, contentShapes),
   }
 }
@@ -455,9 +675,17 @@ function main() {
     return
   }
 
+  const aiAllow = new Set(
+    (typeof args.aiAllow === 'string' ? args.aiAllow : '')
+      .split(',')
+      .map((word) => word.trim().toLowerCase())
+      .filter(Boolean),
+  )
+  const options = { ...args, aiAllow, allowEmoji: args.allowEmoji === true }
+
   const results = pages.map((page, index) => {
     const { shapes, background } = parsePage(page)
-    const result = validateSlide(shapes, { ...args, background })
+    const result = validateSlide(shapes, { ...options, background })
     return { page: index + 1, ...result }
   })
 
@@ -494,6 +722,51 @@ function main() {
     })
   }
 
+  // 13) 标题套式：「X：Y」式标题连用（全文上限 1 页）
+  const colonPages = results.filter((r) => r.colonTitle).map((r) => r.page)
+  if (colonPages.length > 1) {
+    results[colonPages[1] - 1].problems.push({
+      type: '标题套式',
+      detail: `第 ${colonPages.join('、')} 页共 ${colonPages.length} 页使用「X：Y」式标题（上限 1 页）`,
+    })
+  }
+
+  // 14) 版式雷同：连续多页同一骨架
+  let layoutRunStart = 0
+  for (let i = 1; i <= results.length; i += 1) {
+    const previous = results[layoutRunStart].signature
+    const current = i < results.length ? results[i].signature : null
+    if (i === results.length || current !== previous || current === null) {
+      const length = i - layoutRunStart
+      if (previous && length > args.maxSameLayout) {
+        results[layoutRunStart].problems.push({
+          type: '版式雷同',
+          detail: `第 ${layoutRunStart + 1}~${i} 页连续 ${length} 页使用同一版式骨架（上限 ${args.maxSameLayout} 页）——卡片网格、图表、对比、树状图轮换`,
+        })
+      }
+      layoutRunStart = i
+    }
+  }
+
+  // 15) 三卡套式：三张等宽卡片是 AI 的默认布局
+  const threeCardPages = results.filter((r) => r.threeCards).map((r) => r.page)
+  const threeCardRatio = results.length ? threeCardPages.length / results.length : 0
+  if (threeCardPages.length >= 3 && threeCardRatio > args.maxThreeCardRatio) {
+    results[0].problems.push({
+      type: '三卡套式',
+      detail: `三张等宽卡片出现在 ${threeCardPages.length}/${results.length} 页（${Math.round(threeCardRatio * 100)}%，上限 ${Math.round(args.maxThreeCardRatio * 100)}%）——换成图表/对比/流程/非对称网格`,
+    })
+  }
+
+  // 16) 字体过多：标题/正文/等宽各一种即可
+  const fonts = [...new Set(results.flatMap((r) => r.fonts))]
+  if (fonts.length > args.maxFonts) {
+    results[0].problems.push({
+      type: '字体过多',
+      detail: `全文 ${fonts.length} 种字体（上限 ${args.maxFonts}）：${fonts.slice(0, 8).join('、')}`,
+    })
+  }
+
   const allProblems = results.flatMap((r) => r.problems.map((p) => ({ page: r.page, ...p })))
 
   if (args.json) {
@@ -509,6 +782,9 @@ function main() {
         background: r.background,
         bands: r.bands,
         bottom: r.bottom,
+        aiHits: r.aiHits.length,
+        fonts: r.fonts,
+        threeCards: r.threeCards,
         problems: r.problems,
       })),
       problemCount: allProblems.length,
@@ -527,7 +803,7 @@ function main() {
     }
     process.stdout.write('\n')
     if (allProblems.length === 0) {
-      process.stdout.write('✅ 视觉验证通过：无重叠、无溢出、无纯文字页、版面无越界\n')
+      process.stdout.write('✅ 视觉验证通过：无重叠、无溢出、无纯文字页、无 AI 味文案、版面无越界\n')
     } else {
       process.stdout.write(`❌ 发现 ${allProblems.length} 个问题：\n`)
       for (const p of allProblems) {
