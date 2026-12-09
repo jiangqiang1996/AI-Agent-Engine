@@ -169,13 +169,96 @@ export function findFreeSpot(bounds, obstacles, page, options = {}) {
 }
 
 /**
+ * 把元素按包围盒从 `from` 缩放到 `to`（多选整体缩放）。
+ * 每个元素的左上角按比例映射，宽高按比例缩放，最小尺寸兜底。
+ * @returns {{id:string,x:number,y:number,w:number,h:number}[]}
+ */
+export function scaleElements(elements, from, to) {
+  const list = (Array.isArray(elements) ? elements : []).filter(Boolean)
+  if (!list.length || !from || !to) return []
+  const fw = Math.max(1, Number(from.w) || 1)
+  const fh = Math.max(1, Number(from.h) || 1)
+  const sx = Math.max(0.01, (Number(to.w) || fw) / fw)
+  const sy = Math.max(0.01, (Number(to.h) || fh) / fh)
+  const ox = Number(from.x) || 0
+  const oy = Number(from.y) || 0
+  const tx = Number(to.x) || 0
+  const ty = Number(to.y) || 0
+  return list.map((el) => ({
+    id: el.id,
+    x: Math.round(tx + ((Number(el.x) || 0) - ox) * sx),
+    y: Math.round(ty + ((Number(el.y) || 0) - oy) * sy),
+    w: Math.max(MIN_SIZE, Math.round((Number(el.w) || 0) * sx)),
+    h: Math.max(MIN_SIZE, Math.round((Number(el.h) || 0) * sy)),
+  }))
+}
+
+/**
+ * 把元素对齐到任意包围盒（多选时对齐到选区，单选时对齐到页面）。
+ * mode：left / center / right / top / middle / bottom
+ * @returns {object|null} 带新坐标的元素副本
+ */
+export function alignWithin(element, bounds, mode) {
+  if (!element || !bounds) return null
+  const bx = Number(bounds.x) || 0
+  const by = Number(bounds.y) || 0
+  const bw = Number(bounds.w) || 0
+  const bh = Number(bounds.h) || 0
+  const ew = Number(element.w) || 0
+  const eh = Number(element.h) || 0
+  const patch = {}
+  if (mode === 'left') patch.x = Math.round(bx)
+  if (mode === 'center') patch.x = Math.round(bx + (bw - ew) / 2)
+  if (mode === 'right') patch.x = Math.round(bx + bw - ew)
+  if (mode === 'top') patch.y = Math.round(by)
+  if (mode === 'middle') patch.y = Math.round(by + (bh - eh) / 2)
+  if (mode === 'bottom') patch.y = Math.round(by + bh - eh)
+  return { ...element, ...patch }
+}
+
+/**
+ * 等间距分布（Figma 的 Distribute spacing）：首尾元素不动，中间元素均匀铺开。
+ * axis 为 `x`（水平）或 `y`（垂直）；少于 3 个元素时没有可调整的对象。
+ * @returns {{id:string,x?:number,y?:number}[]} 只含位置变化的补丁
+ */
+export function distributePatches(elements, axis) {
+  const list = (Array.isArray(elements) ? elements : []).filter(Boolean)
+  if (list.length < 3) return []
+  const horizontal = axis !== 'y'
+  const pos = horizontal ? 'x' : 'y'
+  const size = horizontal ? 'w' : 'h'
+  const sorted = [...list].sort((a, b) => (Number(a[pos]) || 0) - (Number(b[pos]) || 0))
+  const first = sorted[0]
+  const last = sorted[sorted.length - 1]
+  const start = Number(first[pos]) || 0
+  const end = (Number(last[pos]) || 0) + (Number(last[size]) || 0)
+  const occupied = sorted.reduce((sum, el) => sum + (Number(el[size]) || 0), 0)
+  const gap = (end - start - occupied) / (sorted.length - 1)
+  const patches = []
+  let cursor = start
+  for (const el of sorted) {
+    const target = Math.round(cursor)
+    if (el !== first && el !== last) patches.push({ id: el.id, [pos]: target })
+    cursor = target + (Number(el[size]) || 0) + gap
+  }
+  return patches
+}
+
+/**
  * 缩放手柄拖出的矩形限制在页面内：夹住正在移动的边，固定边保持不动。
  * 例如拖右下角超出页面时只截短宽高；拖左上角超出时把起点推到 0 并缩减尺寸。
  */
 export function clampResized(bounds, page, mode) {
   const pageW = Number(page && page.width) || 0
   const pageH = Number(page && page.height) || 0
-  if (!pageW || !pageH) return bounds
+  if (!pageW || !pageH) {
+    // 没有页面尺寸可夹取时仍保证最小尺寸，避免出现负宽高
+    return {
+      ...bounds,
+      w: Math.max(MIN_SIZE, Math.round(Number(bounds.w) || MIN_SIZE)),
+      h: Math.max(MIN_SIZE, Math.round(Number(bounds.h) || MIN_SIZE)),
+    }
+  }
   const touch = handleTouches(mode)
   let { x, y, w, h } = bounds
   if (x < 0) {

@@ -88,6 +88,23 @@ export function field(key, value, cls) {
   return '<span class="cfield' + (cls ? ' ' + cls : '') + '" data-prop="' + esc(key) + '">' + esc(value == null ? '' : value) + '</span>'
 }
 
+/**
+ * 原生表单控件的基础样式（导出开发工程时用，配色与画布 mock 一致）。
+ * @param {object} ctx 渲染上下文
+ * @param {string} [extra] 追加样式
+ */
+export function nativeField(ctx, extra) {
+  const c = colorsOf(ctx)
+  return 'width:100%;box-sizing:border-box;height:32px;padding:0 8px;border:1px solid ' + c.border + ';border-radius:6px;background:' + c.field + ';color:' + c.ink + ';font-size:12px;font-family:inherit;outline:none;' + (extra || '')
+}
+
+/** 原生控件的标签；没有文字时返回空串 */
+export function nativeLabel(ctx, text) {
+  if (text == null || text === '') return ''
+  const c = colorsOf(ctx)
+  return '<label style="display:block;font-size:12px;color:' + c.muted + ';margin-bottom:4px">' + esc(text) + '</label>'
+}
+
 /** link 对象 → 紧凑字符串（page:<id> / back / close） */
 export function linkValue(link) {
   if (!link) return ''

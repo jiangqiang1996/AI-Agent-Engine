@@ -338,6 +338,31 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     assert.ok(!designSvg.includes('class="hotspot"'), '设计图不应包含热区')
     assert.ok(!designSvg.includes('resize-handle'), '设计图不应包含缩放手柄')
 
+    // 10.6) PNG 设计图：同一份 SVG 经 canvas 转成真实 PNG 下载
+    const pngExport = await browser.evaluate(`
+      (() => {
+        window.__png = null;
+        window.__pngName = '';
+        const origCreate = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => { window.__png = { type: blob.type, size: blob.size }; return origCreate(blob) };
+        const origClick = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          window.__pngName = this.download;
+          HTMLAnchorElement.prototype.click = origClick;
+        };
+        const btn = [...document.querySelectorAll('.topbar-tools button')].find(b => b.textContent.trim() === '导出 PNG');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()
+    `)
+    assert.equal(pngExport, true, '原型视图应能导出 PNG')
+    await waitFor(async () => await browser.evaluate('!!(window.__png && window.__pngName)'), { timeout: 20000 })
+    const png = await browser.evaluate('({ name: window.__pngName, type: window.__png.type, size: window.__png.size })')
+    assert.match(png.name, /\.png$/, 'PNG 文件名应以 .png 结尾')
+    assert.equal(png.type, 'image/png')
+    assert.ok(png.size > 0, 'PNG 不能是空文件')
+
     // 11) 文档视图：Markdown 编辑、预览与实时写回
     const switched = await browser.evaluate(`
       (() => {
@@ -424,6 +449,39 @@ test('编辑器 E2E：真实启动 Vue 项目并操作画布', { skip: SKIP, tim
     assert.match(preview.text, /E2E 章节/)
     assert.equal(preview.table, true, 'Markdown 表格应渲染')
     assert.equal(preview.list, true, 'Markdown 列表应渲染')
+
+    // 分栏模式：编辑区与预览区滚动条按比例同步
+    const scrollSync = await browser.evaluate(`
+      (async () => {
+        const splitBtn = [...document.querySelectorAll('.doc-mode button')].find(b => b.textContent.trim() === '分栏');
+        if (!splitBtn) return null;
+        splitBtn.click();
+        await new Promise((done) => setTimeout(done, 150));
+        const area = document.querySelector('.doc-markdown');
+        if (!area) return null;
+        const long = Array.from({ length: 200 }, (_, i) => '- 同步滚动第 ' + (i + 1) + ' 行').join('\\n');
+        area.value = long;
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((done) => setTimeout(done, 300));
+        const preview = document.querySelector('.doc-preview');
+        if (!preview) return null;
+        const areaMax = area.scrollHeight - area.clientHeight;
+        const previewMax = preview.scrollHeight - preview.clientHeight;
+        area.scrollTop = Math.round(areaMax / 2);
+        area.dispatchEvent(new Event('scroll'));
+        await new Promise((done) => setTimeout(done, 150));
+        const previewTop = preview.scrollTop;
+        const areaTopBefore = area.scrollTop;
+        preview.scrollTop = 0;
+        preview.dispatchEvent(new Event('scroll'));
+        await new Promise((done) => setTimeout(done, 150));
+        return { areaMax, previewMax, previewTop, areaTopBefore, areaTopAfterPreview: area.scrollTop };
+      })()
+    `)
+    assert.ok(scrollSync, '分栏模式应有编辑区与预览区')
+    assert.ok(scrollSync.areaMax > 0 && scrollSync.previewMax > 0, '长文档在分栏下两栏都应可滚动')
+    assert.ok(scrollSync.previewTop > 0, '滚动编辑区时预览区应同步滚动')
+    assert.ok(scrollSync.areaTopAfterPreview < scrollSync.areaTopBefore, '滚动预览区时编辑区应反向同步')
 
     // 12) 文档批注：新建 → 改状态（锚点由章节派生，不再手填 pageId）
     const pageId = savedMd.prototype.pages[0].id

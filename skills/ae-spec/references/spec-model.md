@@ -166,10 +166,13 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
   "id": "el-1",
   "kind": "catalog",
   "catalogId": "comp-button",
+  "name": "提交按钮",                                     // 可选：图层显示名
   "x": 40, "y": 40, "w": 120, "h": 40,
   "props": { "text": "进入详情", "tone": "primary" },
-  "link": { "type": "page", "pageId": "page-detail" },  // 可选：点击跳转
+  "link": { "type": "page", "pageId": "page-detail", "transition": "slide-left" }, // 可选：点击跳转
   "groupId": "grp-abc",                                  // 可选：同一组合的元素共享一个 groupId
+  "hidden": false,                                       // 可选：隐藏（画布与导出都不渲染）
+  "locked": false,                                       // 可选：锁定（画布上不可拖动 / 缩放 / 删除）
   "textStyles": {                                        // 可选：按 data-prop 覆盖文字样式
     "text": { "fs": 18, "color": "#ffffff", "weight": "600" }
   }
@@ -177,6 +180,10 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 ```
 
 - 元素不再带冗余的 `type` 字段：`kind + catalogId` 已足够。
+- `name`：可选的图层显示名（图层面板双击改名）；不写时按目录条目名显示。
+- `hidden`：隐藏元素不参与画布渲染、框选、检查与导出（`spec.html` 与 `prototype-html` 都不出现）。
+- `locked`：锁定元素在画布上不可拖动、缩放、微调、框选或删除；只能从图层面板选中并解锁。
+  这两个字段只影响编辑体验与是否导出，不影响锚点 id。
 - `groupId`：同一页里 `groupId` 相同的元素点击任一成员即选中整组，可整体复制 / 移动 / 微调 / 删除；
   粘贴时成员 id 与 groupId 都会换新。导出页不渲染分组框，只按原坐标绘制。
   同一 `groupId` 也是**有意叠放**的声明：角标、徽标、覆盖层等组合件不会被重叠检查拦截。
@@ -202,6 +209,10 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 | `page` | `pageId` | 跳转到指定页面（目标页 `present` 为 modal/drawer 时作为弹层打开） |
 | `back` | — | 返回访问栈上一页（无上一页时回到起始页） |
 | `close` | — | 关闭当前弹层 |
+
+`link.transition` 是可选转场动画（只对 `page` 生效）：`dissolve`（淡入淡出）、
+`slide-left` / `slide-right` / `slide-up` / `slide-down`（按方向滑入）、`smart-animate`（缩放淡入）。
+不写即即时切换；导出运行时在进入目标页时播放一次，预览与 `spec.html` 行为一致。
 
 页面间有访问栈：非弹层页面跳转重置栈为 `[目标页]`，弹层页面入栈叠加；`back`/`close` 出栈。
 `prototype.startPageId` 是预览与导出页面的起始页。
@@ -303,7 +314,9 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 `npm run prototype` / `node scripts/spec.mjs prototype` 把原型导出为**可双击打开的多页面 HTML 工程**：
 
 - 每个原型页一份 `pages/<id>.html`；每份文档内联当前页 + 全部叠加页，整页跳转是真实文件跳转。
+- 页面全屏、只保留页面本身：不带原型查看器的页签 / 返回 / 重置栏。
 - 公共资源分文件：`assets/css/*.css`、`assets/js/{pages,runtime,main}.js`、`dist/prototype-html/assets/images/`。
+- 条目提供 `interactive()` 时输出真实原生控件（输入框、下拉、按钮等），否则沿用视觉快照。
 - 经典脚本（非 ES module），因此 `file://` 双击即可运行，不需要构建或本地服务。
 - 运行时与 `spec.html` 共用同一个函数源，只多一个可选的 `adapter`（文档外跳转 / 空历史返回）。
 - 只导出原型：文档正文与批注仍在 `spec.html` / 交付包里。

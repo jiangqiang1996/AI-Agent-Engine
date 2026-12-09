@@ -36,7 +36,7 @@ dist/prototype-html/
 
 1. **当前页**（`#proto` 的 `data-start` = 当前 id）；
 2. **全部叠加页**（`present` 为 `modal` / `drawer-*`，隐藏，供弹窗 / 抽屉就地打开）；
-3. 原型栏：页面页签、返回、重置、退出全屏、页面索引、全屏预览、页数。
+3. 页面本身占满视口：**不带**原型查看器的页签 / 返回 / 重置工具栏。
 
 导航语义：
 
@@ -45,9 +45,27 @@ dist/prototype-html/
 | 跳到整页 | 目标不在本文档 → 运行时 adapter → `location.href = <id>.html` |
 | 跳到弹窗 / 抽屉 | 目标已在文档中 → 入栈、遮罩、动画 |
 | 返回 / 关闭 | 页内栈与历史优先；否则 `history.back()`，兜底回索引页 |
-| 页签、菜单、按页面名跳转 | 统一走 `nav()`，不区分文档内外 |
+| 菜单、按钮、按页面名跳转 | 统一走 `nav()`，不区分文档内外 |
 
 叠加页标记会内联进每份页面文档，这是静态站点的常规做法；代价只是少量重复 HTML。
+
+## 真实控件（interactive）
+
+导出时页面以 `renderPageMarkup(..., { interactive: true })` 渲染：目录条目若提供
+`interactive(props, ctx)`，就用它输出真实的原生控件，而不是画布上的视觉 mock。
+
+已提供 interactive 的条目：输入框、文本域、下拉、复选、单选、开关、日期、上传、表单区块、
+搜索筛选栏、按钮。输出是普通 HTML：
+
+```html
+<input type="text" placeholder="请输入名称" style="…">
+<select><option>全部</option>…</select>
+<textarea placeholder="请输入备注"></textarea>
+<button type="button" data-ctrl="button" data-label="搜索">搜索</button>
+```
+
+没有 `interactive` 的条目仍沿用 `render()`：它们是高保真视觉快照。
+画布与 `dist/spec.html` 永远只用 `render()`，不受影响。
 
 ## 运行时与样式
 

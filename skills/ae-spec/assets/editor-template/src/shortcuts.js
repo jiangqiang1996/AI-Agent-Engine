@@ -31,6 +31,7 @@ export const ACTIONS = {
   ZOOM_OUT: 'zoom-out',
   ZOOM_FIT: 'zoom-fit',
   ZOOM_RESET: 'zoom-reset',
+  ZOOM_SELECTION: 'zoom-selection',
 }
 
 /** 键盘微调的步长（按住 Shift 走大步） */
@@ -82,6 +83,8 @@ export function resolveShortcut(event = {}) {
       if (lower === 'g') return ACTIONS.UNGROUP
       if (lower === 'c') return ACTIONS.COPY_PAGE
       if (lower === 'v') return ACTIONS.PASTE_PAGE
+      // Figma 习惯：Shift+2 缩放到选中元素（美式键盘上 Shift+2 是 @）
+      if (key === '2' || key === '@') return ACTIONS.ZOOM_SELECTION
       return null
     }
     if (lower === 'z') return ACTIONS.UNDO
@@ -154,6 +157,7 @@ export function shortcutLabel(action, platform = '') {
     case ACTIONS.ZOOM_OUT: return `${mod}+-`
     case ACTIONS.ZOOM_FIT: return `${mod}+0`
     case ACTIONS.ZOOM_RESET: return `${mod}+1`
+    case ACTIONS.ZOOM_SELECTION: return 'Shift+2'
     default: return ''
   }
 }
@@ -177,4 +181,5 @@ export const SHORTCUT_HELP = [
   { action: ACTIONS.SAVE, text: '立即保存到 spec.json' },
   { action: ACTIONS.ZOOM_FIT, text: '画布适应窗口' },
   { action: ACTIONS.ZOOM_RESET, text: '缩放到 100%' },
+  { action: ACTIONS.ZOOM_SELECTION, text: '缩放到选中元素' },
 ]

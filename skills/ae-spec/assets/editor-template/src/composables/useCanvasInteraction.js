@@ -7,7 +7,7 @@
 
 import { ref } from 'vue'
 import { clamp } from '../model.js'
-import { boundsOf, clampResized, clampToPage, resizeBounds } from '../geometry.js'
+import { boundsOf, clampResized, clampToPage, resizeBounds, scaleElements } from '../geometry.js'
 import { collectSnapTargets, snapBounds } from '../snapping.js'
 import { selectedElements } from '../selection.js'
 
@@ -133,6 +133,52 @@ export function useCanvasInteraction({ zoom, elements, page, selectedIds, onPatc
     beginDrag(event, 'resize', [el], handle)
   }
 
+  /**
+   * 选区整体缩放（Figma 的多选缩放）：拖动选区包围盒的手柄，
+   * 内部元素按比例映射位置与尺寸，相对间距保持不变。
+   */
+  function startBoxResize(event, handle, targets) {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    const list = (Array.isArray(targets) ? targets : []).filter(Boolean)
+    if (list.length < 2) return
+    const start = list.map((el) => ({
+      id: el.id,
+      x: Number(el.x) || 0,
+      y: Number(el.y) || 0,
+      w: Number(el.w) || 0,
+      h: Number(el.h) || 0,
+    }))
+    const box = boundsOf(start)
+    if (!box) return
+    const startX = event.clientX
+    const startY = event.clientY
+    const mode = handle || 'se'
+
+    const compute = (ev) => {
+      const dx = (ev.clientX - startX) / zoom.value
+      const dy = (ev.clientY - startY) / zoom.value
+      const resized = clampResized(resizeBounds(box, mode, dx, dy, { keepRatio: ev.shiftKey }), readPage(), mode)
+      return scaleElements(start, box, resized)
+    }
+
+    const onMove = (ev) => {
+      const scaled = compute(ev)
+      draft.value = Object.fromEntries(scaled.map((item) => [item.id, { x: item.x, y: item.y, w: item.w, h: item.h }]))
+    }
+
+    const onUp = (ev) => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      const scaled = compute(ev)
+      draft.value = {}
+      onPatch(scaled)
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
   function setZoom(next) {
     zoom.value = clamp(next, 0.1, 2)
     return zoom.value
@@ -148,5 +194,5 @@ export function useCanvasInteraction({ zoom, elements, page, selectedIds, onPatc
     zoom.value = clamp(z, 0.1, 2)
   }
 
-  return { draft, guides, startDrag, startResize, setZoom, fitZoom }
+  return { draft, guides, startDrag, startResize, startBoxResize, setZoom, fitZoom }
 }

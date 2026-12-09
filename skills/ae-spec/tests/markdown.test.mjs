@@ -146,14 +146,16 @@ test('Mermaid 图内文字一律转义，不执行文档里的 HTML / 脚本', (
   assert.ok(pie.svg.includes('&lt;b&gt;A&lt;/b&gt;'))
 })
 
-test('Mermaid：同页多图各自生成唯一 marker id', () => {
-  const idOf = (svg) => /id="(mmd-arrow-\d+)"/.exec(svg)[1]
+test('Mermaid：marker id 唯一、稳定、同页多图不重复', () => {
+  const idOf = (svg) => /id="(mmd-arrow-[a-z0-9]+)"/.exec(svg)[1]
   const first = idOf(renderMermaid('sequenceDiagram\n  A->>B: x').svg)
+  const again = idOf(renderMermaid('sequenceDiagram\n  A->>B: x').svg)
+  assert.equal(first, again, '同一张图重复渲染必须得到同一个 id（构建可复现）')
   const second = idOf(renderMermaid('sequenceDiagram\n  A->>B: y').svg)
-  assert.notEqual(first, second)
+  assert.notEqual(first, second, '不同图不能共用 marker id')
 
   const html = renderMarkdown('```mermaid\nsequenceDiagram\n  A->>B: x\n```\n\n```mermaid\nsequenceDiagram\n  A->>B: y\n```')
-  const ids = [...html.matchAll(/id="(mmd-arrow-\d+)"/g)].map((match) => match[1])
+  const ids = [...html.matchAll(/id="(mmd-arrow-[a-z0-9]+)"/g)].map((match) => match[1])
   assert.equal(ids.length, 2)
   assert.equal(new Set(ids).size, 2, '同页 marker id 不能重复')
 })

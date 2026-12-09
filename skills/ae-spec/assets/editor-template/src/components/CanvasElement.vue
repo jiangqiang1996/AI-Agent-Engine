@@ -17,12 +17,13 @@ const props = defineProps({
   imageUrl: { type: String, default: '' },
   selected: { type: Boolean, default: false },
   primary: { type: Boolean, default: false },
+  locked: { type: Boolean, default: false },
   resizeEnabled: { type: Boolean, default: false },
   draft: { type: Object, default: null },
 })
 
 const emit = defineEmits([
-  'select', 'toggle-select', 'select-prop', 'start-drag', 'start-resize',
+  'select', 'toggle-select', 'select-deep', 'select-prop', 'start-drag', 'start-resize',
   'field-commit', 'dblclick-element', 'contextmenu-element',
 ])
 
@@ -116,8 +117,19 @@ onMounted(attachEditable)
 watch(html, () => nextTick(attachEditable))
 
 function onPointerDown(event) {
+  if (props.locked) {
+    // 锁定元素只能从图层面板选中 / 解锁，画布上不响应拖动，避免误改
+    emit('select', props.el.id)
+    return
+  }
   if (event.target.closest('[data-prop]')) return
   if (event.target.closest('.resize-handle')) return
+  // Figma 习惯：Ctrl/⌘ + 点击直接选中组合里的子元素，不展开整组
+  if ((event.ctrlKey || event.metaKey) && props.el.groupId) {
+    emit('select-deep', props.el.id)
+    emit('start-drag', event, props.el, 'move')
+    return
+  }
   if (event.shiftKey) emit('toggle-select', props.el.id)
   else emit('select', props.el.id)
   emit('start-drag', event, props.el, 'move')
@@ -134,10 +146,10 @@ function onContextMenu(event) {
 <template>
   <div
     :id="el.id"
-    :class="['el', `el-${el.kind}`, { 'is-selected': selected, 'is-primary': primary, 'is-linked': !!linkValue, 'is-grouped': !!el.groupId }]"
+    :class="['el', `el-${el.kind}`, { 'is-selected': selected, 'is-primary': primary, 'is-linked': !!linkValue, 'is-grouped': !!el.groupId, 'is-locked': locked }]"
     :data-link="linkValue || undefined"
     :style="geometry"
-    :title="selected ? sizeBadge : '单击选中；Shift 加选；Alt 拖拽复制；双击文字就地编辑'"
+    :title="locked ? '已锁定：在图层面板解锁后可编辑' : selected ? sizeBadge : '单击选中；Shift 加选；Ctrl/⌘ 点击进入组合；Alt 拖拽复制；双击文字就地编辑'"
     @pointerdown="onPointerDown"
     @dblclick="emit('dblclick-element', el, $event)"
     @contextmenu="onContextMenu"
@@ -162,7 +174,7 @@ function onContextMenu(event) {
     <span v-if="selected && el.groupId" class="el-group-flag" title="元素属于一个组合">组合</span>
 
     <span
-      v-for="handle in (resizeEnabled ? HANDLES : [])"
+      v-for="handle in (resizeEnabled && !locked ? HANDLES : [])"
       :key="handle"
       :class="['resize-handle', 'handle-' + handle]"
       :title="`拖动缩放（按住 Shift 等比）· ${handle}`"

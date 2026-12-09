@@ -11,7 +11,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CanvasElement from './CanvasElement.vue'
 import { DND_TYPE } from '../composables/useCanvasInteraction.js'
 import { pageBackground } from '../constants.js'
-import { rectFromPoints } from '../geometry.js'
+import { boundsOf, rectFromPoints } from '../geometry.js'
 
 const props = defineProps({
   page: { type: Object, default: null },
@@ -25,7 +25,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
-  'select', 'toggle-select', 'select-prop', 'start-drag', 'start-resize',
+  'select', 'toggle-select', 'select-deep', 'select-prop', 'start-drag', 'start-resize', 'start-resize-box',
   'field-commit', 'dblclick-element', 'contextmenu-element',
   'marquee-select', 'clear-select', 'drop', 'zoom-at', 'context-menu',
 ])
@@ -38,6 +38,30 @@ const panning = ref(false)
 
 const selectedSet = computed(() => new Set(props.selectedIds))
 const primaryId = computed(() => (props.selectedIds.length ? props.selectedIds[0] : ''))
+/** 隐藏元素不参与画布渲染与框选；仍然保留在图层面板里 */
+const visibleElements = computed(() => (props.elements || []).filter((el) => el && !el.hidden))
+/** 多选时在选区外接框上提供缩放手柄（单选仍用元素自身的 8 向手柄） */
+const boxHandles = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se']
+const selectionBox = computed(() => {
+  if (props.selectedIds.length < 2) return null
+  const picked = visibleElements.value.filter((el) => selectedSet.value.has(el.id))
+  if (picked.length < 2) return null
+  const map = props.draft || {}
+  return boundsOf(picked.map((el) => {
+    const next = map[el.id]
+    return {
+      x: next ? next.x : Number(el.x) || 0,
+      y: next ? next.y : Number(el.y) || 0,
+      w: next ? next.w : Number(el.w) || 0,
+      h: next ? next.h : Number(el.h) || 0,
+    }
+  }))
+})
+const selectionStyle = computed(() => {
+  const box = selectionBox.value
+  if (!box) return null
+  return { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }
+})
 /** 只有单选单个元素时才显示缩放手柄（多选/组合缩放会改变内部相对位置，暂不支持） */
 const resizeEnabled = computed(() => props.selectedIds.length === 1)
 
@@ -200,7 +224,7 @@ onBeforeUnmount(() => {
       <div class="stage-zoom" :style="zoomStyle">
         <div :ref="(el) => (stageRef = el)" class="stage" :style="stageStyle">
           <CanvasElement
-            v-for="el in elements"
+            v-for="el in visibleElements"
             :key="el.id"
             :el="el"
             :def="defOf(el.catalogId)"
@@ -208,10 +232,12 @@ onBeforeUnmount(() => {
             :image-url="imageUrlOf(el)"
             :selected="selectedSet.has(el.id)"
             :primary="primaryId === el.id"
+            :locked="!!el.locked"
             :resize-enabled="resizeEnabled && primaryId === el.id"
             :draft="draft"
             @select="emit('select', $event)"
             @toggle-select="emit('toggle-select', $event)"
+            @select-deep="emit('select-deep', $event)"
             @select-prop="(id, key) => emit('select-prop', id, key)"
             @start-drag="(ev, target, mode) => emit('start-drag', ev, target, mode)"
             @start-resize="(ev, target, mode) => emit('start-resize', ev, target, mode)"
@@ -219,6 +245,22 @@ onBeforeUnmount(() => {
             @dblclick-element="(el, ev) => emit('dblclick-element', el, ev)"
             @contextmenu-element="emit('contextmenu-element', $event)"
           />
+
+          <!-- 多选缩放手柄：整体缩放选区包围盒 -->
+          <div
+            v-if="selectionStyle"
+            class="selection-frame"
+            :style="selectionStyle"
+            title="拖动整体缩放选区（Shift 等比）"
+          >
+            <span
+              v-for="handle in boxHandles"
+              :key="handle"
+              :class="['resize-handle', 'handle-' + handle]"
+              :title="`整体缩放（Shift 等比）· ${handle}`"
+              @pointerdown.stop="emit('start-resize-box', $event, handle)"
+            />
+          </div>
 
           <!-- 对齐参考线 -->
           <div

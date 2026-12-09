@@ -20,12 +20,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
+import { pageBackground } from '../src/constants.js'
 import { runPrototype } from '../src/prototype-runtime.js'
 import { escapeHtml } from '../src/render.js'
 import { runCheck } from './check.mjs'
 import { normalizePresent, prototypePages } from './model.mjs'
 import { atomicWriteText, isInside, todayStamp } from './paths.mjs'
-import { BASE_STYLE, CONTROL_STYLE, PROTO_STYLE, renderPageMarkup, renderProtoBar } from './static.mjs'
+import { BASE_STYLE, CONTROL_STYLE, PROTO_STYLE, renderPageMarkup } from './static.mjs'
 import { createZip } from './zip.mjs'
 
 /** 工程目录名（位于 <工作区>/dist/ 下） */
@@ -53,10 +54,11 @@ const PROJECT_BASE_CSS = [
 
 /** 原型页占满视口（追加在 prototype.css 之后） */
 const PROJECT_PROTO_CSS = [
-  '/* 多页面工程：原型占满视口，整页之间是真实文件跳转 */',
+  '/* 多页面工程：页面本身占满视口，不保留原型查看器外壳 */',
+  'html,body{height:100%}',
   'body{overflow:hidden}',
-  '.proto{height:100%;margin:0;display:flex;flex-direction:column;padding:12px}',
-  '.proto-viewport{min-height:0}',
+  '.proto{height:100%;margin:0;display:flex;flex-direction:column;padding:0}',
+  '.proto-viewport{border:0;border-radius:0;background:transparent;padding:0;min-height:0}',
 ].join('\n')
 
 /* ------------------------------------------------------------------ *
@@ -160,7 +162,7 @@ function mainScript() {
   ].join('\n')
 }
 
-function pageDocument({ page, pages, markup }) {
+function pageDocument({ page, markup }) {
   return [
     '<!doctype html>',
     '<html lang="zh-CN">',
@@ -173,8 +175,8 @@ function pageDocument({ page, pages, markup }) {
     '<link rel="stylesheet" href="../assets/css/controls.css">',
     '</head>',
     '<body>',
-    `<section class="proto" id="proto" data-start="${escapeHtml(page.id)}">`,
-    renderProtoBar(pages, { indexHref: '../index.html', fullscreenButton: true }),
+    // 只有页面本身：不放原型查看器的页签 / 返回 / 重置 / 全屏栏
+    `<section class="proto" id="proto" data-start="${escapeHtml(page.id)}" style="background:${escapeHtml(pageBackground(page))}">`,
     `<div class="proto-viewport"><div class="proto-fit"><div class="proto-stage">${markup}</div></div></div>`,
     '</section>',
     '<script src="../assets/js/pages.js"></script>',
@@ -229,6 +231,7 @@ function readmeDocument(spec, pages, fileNames) {
     `# ${meta.title || '原型工程'} · 多页面 HTML 原型`,
     '',
     '由 ae-spec 导出的静态原型工程：没有构建步骤、没有第三方依赖，双击 HTML 即可打开。',
+    '每个页面都是独立的完整 HTML，打开即是页面本身（全屏，没有原型查看器工具栏）。',
     '',
     '## 怎么打开',
     '',
@@ -267,7 +270,9 @@ function readmeDocument(spec, pages, fileNames) {
     '## 已知边界',
     '',
     '- 普通的整页跳转会打开另一份 HTML；弹窗 / 抽屉页会内联进每个页面文档并在当前页叠加。',
-    '- 这是高保真交互原型，不是生产应用：绝对坐标布局、表单控件是视觉 mock，没有数据层与业务逻辑。',
+    '- 表单、菜单等控件由组件自带的交互渲染提供：有 `interactive` 实现的部件输出真实原生控件（可输入、可选择、可切换），',
+    '  其余部件仍是高保真视觉快照。',
+    '- 这是交互原型，不是生产应用：绝对坐标布局、没有数据层与业务逻辑。',
     '- 目录组件是导出时的快照：要改组件外观或行为，请回 ae-spec 编辑器修改后重新导出。',
     '',
     '> 页面文档里只内联当前页与叠加页；运行时会把跳到其它整页的点击转成真实文件跳转。',
@@ -335,9 +340,9 @@ export function buildPrototypeProject(options = {}) {
   for (const page of renderPages) {
     const included = [page, ...overlays.filter((overlay) => overlay.id !== page.id)]
     const markup = included
-      .map((item) => renderPageMarkup(item, noAnnotations, catalog, pageIndex))
+      .map((item) => renderPageMarkup(item, noAnnotations, catalog, pageIndex, { interactive: true }))
       .join('')
-    push(`pages/${fileNames.get(page.id)}`, pageDocument({ page, pages, markup }))
+    push(`pages/${fileNames.get(page.id)}`, pageDocument({ page, markup }))
   }
 
   push('index.html', indexDocument(spec, pages, fileNames))

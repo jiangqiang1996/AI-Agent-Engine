@@ -605,3 +605,98 @@ button.danger { border-color: #f3c2c2; color: var(--danger); width: 100%; margin
   display: flex; align-items: center; justify-content: center;
   height: 100%; color: var(--muted); font-size: 13px;
 }
+
+/* 多选缩放：选区包围盒 + 8 向手柄 */
+.selection-frame {
+  position: absolute; z-index: 8; pointer-events: none;
+  border: 1px solid var(--accent);
+  background: rgba(59, 110, 245, .04);
+}
+.selection-frame .resize-handle { pointer-events: auto; }
+
+/* 锁定元素：画布上不响应拖动 */
+.el.is-locked { cursor: not-allowed; }
+.el.is-locked .el-inner { opacity: .85; }
+
+/* 图层面板：改名、隐藏、锁定 */
+.layer-row { cursor: pointer; user-select: none; }
+.layer-row.muted .layer-name,
+.layer-row.muted .layer-kind { opacity: .45; }
+.layer-rename {
+  flex: 1; min-width: 0; height: 20px; padding: 0 4px;
+  border: 1px solid var(--accent); border-radius: 4px; font: inherit; font-size: 12px;
+}
+.layer-toggle {
+  flex: 0 0 auto; width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent;
+  color: var(--muted); font-size: 11px; line-height: 1;
+}
+.layer-toggle:hover { background: #e4ebfd; color: var(--accent); }
+.layer-toggle.on { color: var(--danger); }
+
+/* 交互：页面下拉 + 连线按钮 + 转场 */
+.link-row { display: flex; gap: 6px; margin-top: 8px; }
+.link-row select { flex: 1; min-width: 0; }
+.link-row button { white-space: nowrap; }
+.link-transition { margin-top: 8px; }
+
+/* 连线模式：固定提示条 + 页签高亮 */
+.connect-banner {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+  z-index: 350; display: flex; align-items: center; gap: 12px;
+  padding: 8px 14px; border-radius: 999px;
+  background: rgba(15, 23, 42, .94); color: #fff; font-size: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .32);
+}
+.connect-banner button {
+  border: 0; border-radius: 999px; padding: 3px 10px;
+  background: #1b2942; color: #e6edf7; font: inherit; cursor: pointer;
+}
+.connect-banner button:hover { background: #243553; }
+.page-tab.connect-target {
+  border-color: #f43f5e;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, .22);
+  animation: connect-pulse 1.4s ease-in-out infinite;
+}
+@keyframes connect-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(244, 63, 94, .18); }
+  50% { box-shadow: 0 0 0 4px rgba(244, 63, 94, .32); }
+}
+
+/* 流程面板：页面连接清单 */
+.flow { padding: 12px; overflow: auto; min-height: 0; }
+.flow-head { font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.flow-stat { margin-left: 6px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.flow-hint { margin: 8px 0 12px; font-size: 11px; line-height: 1.6; color: var(--muted); }
+.flow-list { display: flex; flex-direction: column; gap: 8px; }
+.flow-page { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.flow-page.active { border-color: var(--accent); }
+.flow-page-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #f7f9fc; }
+.flow-page-name {
+  flex: 1; min-width: 0; text-align: left; border: 0; background: transparent;
+  font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.flow-page-name:hover { color: var(--accent); }
+.flow-page-meta { flex: 0 0 auto; font-size: 10px; color: var(--muted); }
+.flow-links { list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; }
+.flow-link { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; }
+.flow-kind {
+  display: inline-block; margin-right: 4px; padding: 0 4px;
+  border-radius: 4px; background: #eef1f7; color: var(--muted); font-size: 10px;
+}
+.flow-source {
+  flex: 1 1 auto; min-width: 0; text-align: left; border: 0; background: transparent;
+  padding: 2px 4px; border-radius: 4px; font: inherit; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.flow-source:hover { background: #eef1f7; color: var(--accent); }
+.flow-arrow { flex: 0 0 auto; color: var(--muted); }
+.flow-target {
+  flex: 0 0 auto; max-width: 46%; border: 1px solid var(--line); border-radius: 999px;
+  background: #fff; color: var(--accent); font: inherit; font-size: 11px;
+  padding: 1px 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.flow-target:hover { background: #eef4ff; }
+.flow-transition { flex: 0 0 auto; color: var(--muted); font-size: 10px; }
+.flow-empty { margin: 0; padding: 0 8px 8px; font-size: 11px; color: var(--muted); }

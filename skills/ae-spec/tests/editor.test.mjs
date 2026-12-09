@@ -69,6 +69,7 @@ test('Vue 编辑项目模板齐全，且不残留 React 痕迹', () => {
     'src/components/ContextMenu.vue',
     'src/components/DocumentPanel.vue',
     'src/components/AnnotationPanel.vue',
+    'src/components/FlowPanel.vue',
     'src/components/LayerList.vue',
     'src/components/PreviewOverlay.vue',
     'src/components/PropertyPanel.vue',
@@ -326,6 +327,9 @@ test('文档编辑：Markdown 正文可写、可预览、可插入模板', () =>
   assert.match(doc, /mode === 'preview'/)
   assert.match(doc, /DOC_SNIPPETS/)
   assert.match(doc, /\/api\/asset\//, '预览图片只走工作区素材路由')
+  assert.match(doc, /@scroll="syncFromMarkdown"/, '编辑区滚动应驱动同步')
+  assert.match(doc, /@scroll="syncFromPreview"/, '预览区滚动应驱动同步')
+  assert.match(doc, /scrollTop \/ sourceMax/, '分栏同步按滚动比例对齐，而非绝对像素')
 })
 
 test('批注面板只认 targetId：没有 scope / 关联页面双写', () => {
@@ -400,7 +404,10 @@ test('Figma 式画布交互：多选、框选、吸附参考线、8 向手柄、
   assert.match(interaction, /resizeBounds/)
   assert.match(interaction, /clampResized/)
   const app = read('src/App.vue')
-  assert.match(app, /marqueeSelection\(elements\.value, rect, rectsIntersect\)/)
+  assert.match(app, /const candidates = elements\.value\.filter\(\(el\) => el && !el\.hidden && !el\.locked\)/)
+  assert.match(app, /marqueeSelection\(candidates, rect, rectsIntersect\)/)
+  assert.match(app, /startBoxResize/, '多选应能整体缩放')
+  assert.match(app, /zoomToSelection/, 'Shift+2 缩放到选区')
 })
 
 test('复制粘贴支持单个、组合与整页三种粒度', () => {

@@ -4,8 +4,13 @@
  */
 
 export function buildDesignSvg({ width = 1440, height = 900, background = '#ffffff', innerHtml = '' }) {
-  const w = Math.max(1, Math.round(Number(width) || 1440))
-  const h = Math.max(1, Math.round(Number(height) || 900))
+  // 非法（非数字 / 0 / 负数）尺寸回退到默认值，而不是导出一张 1px 的图
+  const size = (value, fallback) => {
+    const n = Math.round(Number(value))
+    return Number.isFinite(n) && n > 0 ? n : fallback
+  }
+  const w = size(width, 1440)
+  const h = size(height, 900)
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
     `<foreignObject x="0" y="0" width="${w}" height="${h}">`,

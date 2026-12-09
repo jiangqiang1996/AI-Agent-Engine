@@ -7,6 +7,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { getByPath } from '../model.js'
+import { LINK_TRANSITIONS } from '../constants.js'
 import { ACTIONS, shortcutLabel } from '../shortcuts.js'
 
 const props = defineProps({
@@ -24,9 +25,9 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
-  'prop-change', 'key-change', 'image-change', 'link-change',
+  'prop-change', 'key-change', 'image-change', 'link-change', 'connect-start',
   'hotspot-add', 'hotspot-from-items', 'hotspot-change', 'hotspot-remove',
-  'geometry-change', 'delete', 'select-prop',
+  'geometry-change', 'delete', 'select-prop', 'distribute',
   'copy', 'cut', 'paste', 'duplicate', 'group', 'ungroup', 'align', 'reorder', 'undo', 'redo',
   'text-style-change', 'text-style-reset',
 ])
@@ -115,10 +116,22 @@ const hotspots = computed(() => props.element?.hotspots || [])
 const items = computed(() => (Array.isArray(propsObj.value.items) ? propsObj.value.items : []))
 const canAutoHotspots = computed(() => items.value.length > 0)
 
-function setLink(type, pageId) {
+function setLink(type, pageId, transition) {
   if (!type) return emit('link-change', null)
-  if (type === 'page') return emit('link-change', { type: 'page', pageId: pageId || '' })
+  if (type === 'page') {
+    const link = { type: 'page', pageId: pageId || '' }
+    if (transition) link.transition = transition
+    return emit('link-change', link)
+  }
   emit('link-change', { type })
+}
+
+/** 只改转场动画，保留目标页 */
+function setTransition(value) {
+  if (!link.value || link.value.type !== 'page') return
+  const next = { type: 'page', pageId: link.value.pageId }
+  if (value) next.transition = value
+  emit('link-change', next)
 }
 
 const geometry = computed(() => ({
@@ -327,13 +340,22 @@ function tip(action) {
           <button :class="{ active: link?.type === 'back' }" @click="setLink('back')">返回</button>
           <button :class="{ active: link?.type === 'close' }" @click="setLink('close')">关闭弹层</button>
         </div>
-        <select
-          :value="link?.type === 'page' ? link.pageId : ''"
-          @change="setLink($event.target.value ? 'page' : null, $event.target.value)"
-        >
-          <option value="">跳转到页面…</option>
-          <option v-for="p in pages" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
-        </select>
+        <div class="link-row">
+          <select
+            :value="link?.type === 'page' ? link.pageId : ''"
+            @change="setLink($event.target.value ? 'page' : null, $event.target.value, link?.transition)"
+          >
+            <option value="">跳转到页面…</option>
+            <option v-for="p in pages" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+          </select>
+          <button title="点击后选择目标页面，自动完成连线" @click="emit('connect-start')">⇢ 连线</button>
+        </div>
+        <label v-if="link?.type === 'page'" class="link-transition">
+          转场动画
+          <select :value="link.transition || ''" @change="setTransition($event.target.value)">
+            <option v-for="(label, key) in LINK_TRANSITIONS" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </label>
 
         <!-- 热区 -->
         <div class="props-section">按钮 / 热区交互</div>
@@ -385,9 +407,15 @@ function tip(action) {
         </div>
       </template>
 
-      <div class="props-section">对齐到页面</div>
+      <div class="props-section">对齐{{ multi ? '到选区' : '到页面' }}</div>
       <div class="align-grid">
         <button v-for="item in alignActions" :key="item.mode" @click="emit('align', item.mode)">{{ item.label }}</button>
+      </div>
+
+      <div class="props-section">等距分布</div>
+      <div class="align-grid">
+        <button :disabled="selectionCount < 3" title="选中 3 个以上元素后可用" @click="emit('distribute', 'x')">水平等距</button>
+        <button :disabled="selectionCount < 3" title="选中 3 个以上元素后可用" @click="emit('distribute', 'y')">垂直等距</button>
       </div>
 
       <template v-if="!multi">

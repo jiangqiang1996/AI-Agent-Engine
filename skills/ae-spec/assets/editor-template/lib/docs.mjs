@@ -60,7 +60,8 @@ export function splitSpecDocs(spec) {
 /** 磁盘形态 → 内存规格：按 `file` 把 docs/*.md 的正文挂回章节，保留 file。 */
 export function joinSpecDocs(manifest, docs = []) {
   const spec = JSON.parse(JSON.stringify(manifest || {}))
-  const byFile = new Map(docs.map((doc) => [doc.file, String(doc.markdown == null ? '' : doc.markdown)]))
+  const list = Array.isArray(docs) ? docs : []
+  const byFile = new Map(list.map((doc) => [doc.file, String(doc.markdown == null ? '' : doc.markdown)]))
   spec.sections = (Array.isArray(spec.sections) ? spec.sections : []).map((section) => {
     const entry = { ...section }
     const file = sectionDocFile(entry)

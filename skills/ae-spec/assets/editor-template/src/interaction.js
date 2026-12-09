@@ -80,11 +80,14 @@ export function matchPageName(label, pages) {
   return loose.length === 1 ? loose[0].id : ''
 }
 
-/** 去掉按钮文字两端的箭头 / 加号 / 省略号等装饰，只留动作词 */
+/** 去掉按钮文字两端的箭头 / 加号 / 省略号 / 关闭符号等装饰，只留动作词 */
 function actionKey(label) {
-  return normalizeLabel(label)
-    .replace(/^[←‹<>«+＋·•\s]+/, '')
-    .replace(/[→›»…\s]+$/, '')
+  const text = normalizeLabel(label)
+  // 单独的 × / ✕ / ✖ 本身就是「关闭」，不能被剥成空串
+  if (/^[×✕✖]$/.test(text)) return text
+  return text
+    .replace(/^[←→‹›<>«»+＋·•\s]+/, '')
+    .replace(/[←→‹›<>«»…×✕✖\s]+$/, '')
 }
 
 const BACK_WORDS = new Set(['返回', '后退', '上一步', 'back', '回到首页'])

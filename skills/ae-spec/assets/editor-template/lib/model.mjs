@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url'
 
 import { collectMarkdownImages, mapMarkdownImages } from '../src/markdown.js'
 import { detectVisualTerms } from '../src/document.js'
-import { PAGE_BACKGROUNDS, PAGE_PRESETS, pageBackground, pageTheme } from '../src/constants.js'
+import { PAGE_BACKGROUNDS, PAGE_PRESETS, LINK_TRANSITIONS, pageBackground, pageTheme } from '../src/constants.js'
 import { applyTextStyles, escapeHtml, textStyleCss } from '../src/render.js'
 import { matchPageName, normalizeLabel, wireControls } from '../src/interaction.js'
 import { BUILTIN_CATALOG_DIR } from './locate.mjs'
@@ -32,6 +32,7 @@ export const PAGE_PRESENTATIONS = ['page', 'modal', 'drawer-right', 'drawer-left
 export {
   PAGE_BACKGROUNDS,
   PAGE_PRESETS,
+  LINK_TRANSITIONS,
   pageBackground,
   pageTheme,
   applyTextStyles,
@@ -80,6 +81,7 @@ export function validateCatalogDef(def) {
   if (def.kind !== 'chart' && def.kind !== 'component') return `kind 必须是 chart 或 component，实际 ${def.kind}`
   if (typeof def.name !== 'string' || !def.name.trim()) return '缺少字符串 name'
   if (typeof def.render !== 'function') return '缺少 render 函数'
+  if (def.interactive != null && typeof def.interactive !== 'function') return 'interactive 必须是函数'
   if (def.group != null && typeof def.group !== 'string') return 'group 必须是字符串'
   if (def.propSchema != null && !Array.isArray(def.propSchema)) return 'propSchema 必须是数组'
   if (def.defaultProps != null && (typeof def.defaultProps !== 'object' || Array.isArray(def.defaultProps))) return 'defaultProps 必须是对象'
@@ -159,7 +161,14 @@ export async function loadCatalog(options = {}) {
           errors.push({ layer, file, error: `${problem}（id=${def && def.id}）` })
           continue
         }
-        entries.set(def.id, { ...catalogMeta(def), layer, file, render: def.render })
+        entries.set(def.id, {
+          ...catalogMeta(def),
+          layer,
+          file,
+          render: def.render,
+          // 可选：导出开发工程时优先用它渲染真实控件（原生 input / select / textarea…）
+          interactive: typeof def.interactive === 'function' ? def.interactive : null,
+        })
       }
     }
   }
@@ -175,7 +184,15 @@ export async function loadCatalog(options = {}) {
 export function normalizeLink(link) {
   if (!link || typeof link !== 'object') return null
   if (!LINK_TYPES.includes(link.type)) return null
-  if (link.type === 'page') return link.pageId ? { type: 'page', pageId: link.pageId } : null
+  if (link.type === 'page') {
+    if (!link.pageId) return null
+    const normalized = { type: 'page', pageId: link.pageId }
+    // 转场动画是可选交互细节：只接受登记过的取值，非法值直接丢弃
+    if (link.transition && Object.prototype.hasOwnProperty.call(LINK_TRANSITIONS, link.transition)) {
+      normalized.transition = link.transition
+    }
+    return normalized
+  }
   return { type: link.type }
 }
 
@@ -391,6 +408,8 @@ export function checkRender(spec, catalog) {
     const pageH = Number(page.height) || 0
     const boxes = []
     for (const el of Array.isArray(page.elements) ? page.elements : []) {
+      // 隐藏元素不参与画布与导出，也不参与越界 / 重叠检查
+      if (el.hidden) continue
       elements += 1
       let rendered = ''
       if (el.kind === 'catalog') {
@@ -711,23 +730,27 @@ function renderImageInner(el) {
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(el.alt || '')}" style="width:100%;height:100%;object-fit:${fit};display:block;border-radius:${radius}px">`
 }
 
-/** 用目录定义渲染一个 catalog 元素（含 textStyles 覆盖） */
-export function renderCatalogElement(el, ctx, catalog) {
+/**
+ * 用目录定义渲染一个 catalog 元素（含 textStyles 覆盖）。
+ * `options.interactive` 为真且条目提供 `interactive()` 时，导出成真实控件而非视觉 mock。
+ */
+export function renderCatalogElement(el, ctx, catalog, options = {}) {
   const def = catalog && catalog.get ? catalog.get(el.catalogId) : null
   if (!def || typeof def.render !== 'function') {
     return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:1px dashed #c3cbd9;border-radius:6px;color:#9aa4b2;font-size:12px">未知目录部件 ${escapeHtml(el.catalogId || '')}</div>`
   }
+  const render = options.interactive && typeof def.interactive === 'function' ? def.interactive : def.render
   try {
-    return applyTextStyles(String(def.render(el.props || {}, ctx) || ''), el.textStyles)
+    return applyTextStyles(String(render(el.props || {}, ctx) || ''), el.textStyles)
   } catch {
     return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:1px dashed #dc2626;border-radius:6px;color:#dc2626;font-size:12px">部件渲染失败 ${escapeHtml(el.catalogId || '')}</div>`
   }
 }
 
 /** 渲染任意原型元素 */
-export function renderElementInner(el, ctx, catalog) {
+export function renderElementInner(el, ctx, catalog, options = {}) {
   if (!el) return ''
   if (el.kind === 'image') return renderImageInner(el, ctx)
-  if (el.kind === 'catalog') return renderCatalogElement(el, ctx, catalog)
+  if (el.kind === 'catalog') return renderCatalogElement(el, ctx, catalog, options)
   return ''
 }

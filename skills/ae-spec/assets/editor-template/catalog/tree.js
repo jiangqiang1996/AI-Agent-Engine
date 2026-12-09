@@ -5,7 +5,7 @@ import { esc, num, field, box, ctrl } from './_helpers.js'
  * nodes 采用嵌套结构，支持折叠、选中、勾选与图标。
  */
 
-function renderNodes(nodes, options, depth, trail) {
+function renderNodes(nodes, options, depth, basePath) {
   const { theme, guides, checkable, activeId, expanded } = options
   const dark = theme === 'dark'
   return nodes
@@ -15,8 +15,8 @@ function renderNodes(nodes, options, depth, trail) {
       const open = expanded.has(node.id) || node.expanded === true
       const active = node.id != null && String(node.id) === activeId
       const pad = 6 + depth * 16
-      const path = trail ? trail + '-' + index : String(index)
-      const panelId = 'tree-' + path
+      const nodePath = basePath + '.' + index
+      const panelId = 'tree-' + nodePath.replace(/\./g, '-')
       const caret = children.length
         ? '<span style="width:12px;display:inline-flex;justify-content:center;color:' + (dark ? '#7dd3fc' : '#9aa4b2') + ';font-size:9px"><span data-caret>' + (open ? '▼' : '▶') + '</span></span>'
         : '<span style="width:12px"></span>'
@@ -31,9 +31,9 @@ function renderNodes(nodes, options, depth, trail) {
           : ctrl('tree', node.label, { act: 'toggle', toggle: 'group', group: 'tree-select', active })) +
         ' style="display:flex;align-items:center;gap:2px;cursor:pointer;padding:4px 6px 4px ' + pad + 'px;border-radius:5px;font-size:' + (13 - Math.min(2, depth)) + 'px;' +
         (active ? 'background:' + (dark ? 'rgba(88,200,255,.18)' : '#e4ebfd') + ';color:' + (dark ? '#bfe3ff' : '#3b6ef5') + ';font-weight:600' : 'color:' + (dark ? '#cbd5e1' : '#4b5563')) +
-        '">' + caret + checkbox + icon + field('nodes.' + index + '.label', node.label) + count + '</div>'
+        '">' + caret + checkbox + icon + field(nodePath + '.label', node.label) + count + '</div>'
       const childHtml = children.length
-        ? '<div data-ctrl-panel="' + panelId + '"' + (open ? '' : ' hidden') + '>' + renderNodes(children, options, depth + 1, path) + '</div>'
+        ? '<div data-ctrl-panel="' + panelId + '"' + (open ? '' : ' hidden') + '>' + renderNodes(children, options, depth + 1, nodePath + '.children') + '</div>'
         : ''
       return row + childHtml
     })
@@ -91,7 +91,7 @@ export default {
       ? '<div style="padding:8px 10px;border-bottom:1px solid ' + (dark ? 'rgba(120,160,220,.18)' : '#eef1f6') + ';font-size:13px;font-weight:600;color:' + (dark ? '#dbe7f5' : '#1f2430') + '">' + field('title', props.title) + '</div>'
       : ''
     const body = nodes.length
-      ? renderNodes(nodes, { theme, checkable: props.checkable === true, activeId: props.activeId == null ? '' : String(props.activeId), expanded }, 0)
+      ? renderNodes(nodes, { theme, checkable: props.checkable === true, activeId: props.activeId == null ? '' : String(props.activeId), expanded }, 0, 'nodes')
       : '<div style="padding:20px 10px;text-align:center;font-size:12px;color:' + (dark ? '#64748b' : '#9aa4b2') + '">暂无节点</div>'
     return box('<div style="width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden">' + head + '<div style="flex:1;overflow:auto;padding:6px">' + body + '</div></div>', {
       bg: dark ? 'rgba(12,32,54,.6)' : '#ffffff',

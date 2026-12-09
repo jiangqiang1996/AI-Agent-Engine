@@ -244,6 +244,83 @@ test('编辑项目提供 dev / build / check / prototype 入口', () => {
   }
 })
 
+test('CLI editor：安装编辑器并打印下一步，重复执行复用', () => {
+  const root = tempRoot()
+  try {
+    const first = runCli(['editor', '--date', '20260101', '--name', 'req-a'], root)
+    assert.equal(first.status, 0, first.stderr)
+    assert.match(first.stdout, /编辑器已就绪/)
+    assert.match(first.stdout, /npm run dev/)
+    assert.ok(existsSync(join(root, 'ae', 'spec', '20260101', 'req-a', '.editor', 'package.json')))
+
+    const reused = runCli(['editor', '--date', '20260101', '--name', 'req-a'], root)
+    assert.equal(reused.status, 0)
+    assert.match(reused.stdout, /复用已有编辑器/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI bundle：构建并写出交付 zip', () => {
+  const root = tempRoot()
+  try {
+    assert.equal(runCli(['editor', '--date', '20260101', '--name', 'req-a'], root).status, 0)
+    const result = runCli(['bundle', '--date', '20260101', '--name', 'req-a'], root)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /交付压缩包导出完成/)
+    const dist = join(root, 'ae', 'spec', '20260101', 'req-a', 'dist')
+    const zips = readdirSync(dist).filter((file) => file.endsWith('.zip'))
+    assert.equal(zips.length, 1, `应产出一个 zip：${zips.join(', ')}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI 失败分支：检查不通过时 exit 1 且不写产物', async () => {
+  const root = tempRoot()
+  try {
+    const info = installEditor({ cwd: root, slug: 'spec', date: '20260101', name: 'req-a' })
+    const { writeWorkspaceSpec } = await import('../assets/editor-template/lib/docs.mjs')
+    const { makeSkeleton, defaultImage } = await import('../assets/editor-template/lib/model.mjs')
+    const spec = makeSkeleton()
+    spec.prototype.pages[0].elements.push(defaultImage({ id: 'bad', src: 'assets/missing.png' }))
+    writeWorkspaceSpec(info.workspace, spec)
+
+    const result = runCli(['build', '--date', '20260101', '--name', 'req-a'], root)
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /需求规格检查/)
+    assert.match(result.stderr, /检查未通过/)
+    assert.equal(existsSync(info.workspace.distDir), false, '失败不得留下 dist')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI catalog / component：本期层标记与可选参数', () => {
+  const root = tempRoot()
+  try {
+    assert.equal(runCli(['editor', '--date', '20260101', '--name', 'req-a'], root).status, 0)
+    const made = runCli([
+      'component', '--id', 'comp-probe', '--label', '探针', '--group', '自定义分组',
+      '--kind', 'chart', '--width', '180', '--height', '90',
+      '--date', '20260101', '--name', 'req-a',
+    ], root)
+    assert.equal(made.status, 0, made.stderr)
+    const file = join(root, 'ae', 'spec', '20260101', 'req-a', 'catalog', 'comp-probe.js')
+    const source = readFileSync(file, 'utf8')
+    assert.match(source, /group: "自定义分组"/)
+    assert.match(source, /kind: "chart"/)
+    assert.match(source, /size: \{ w: 180, h: 90 \}/)
+
+    const listed = runCli(['catalog', '--date', '20260101', '--name', 'req-a'], root)
+    assert.equal(listed.status, 0, listed.stderr)
+    assert.match(listed.stdout, /comp-probe/)
+    assert.match(listed.stdout, /本期覆盖/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('编辑模型：点路径写入后可读回', async () => {
   const editorModel = await import(pathToFileURL(join(SKILL_DIR, 'assets', 'editor-template', 'src', 'model.js')).href)
   const obj = {}

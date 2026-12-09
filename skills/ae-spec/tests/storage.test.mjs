@@ -232,8 +232,10 @@ test('CLI catalog：无工作区时打印内置目录清单', () => {
   try {
     const result = runCli(['catalog'], root)
     assert.equal(result.status, 0)
-    assert.match(result.stdout, /目录条目 81 个（内置 \+ 本期）/)
+    assert.match(result.stdout, /目录条目 102 个（内置 \+ 本期）/)
     assert.match(result.stdout, /comp-button/)
+    assert.match(result.stdout, /comp-transfer/)
+    assert.match(result.stdout, /comp-anchor/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

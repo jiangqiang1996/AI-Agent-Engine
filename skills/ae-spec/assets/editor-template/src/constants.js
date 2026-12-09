@@ -30,6 +30,20 @@ export const PAGE_PRESENTS = {
   'drawer-left': '左侧抽屉',
 }
 
+/**
+ * 元素跳转的转场动画（Figma 的交互细节）。
+ * 空字符串表示即时切换；导出运行时按 key 给目标页加对应的进入动画。
+ */
+export const LINK_TRANSITIONS = {
+  '': '即时切换',
+  dissolve: '淡入淡出',
+  'slide-left': '向左滑入',
+  'slide-right': '向右滑入',
+  'slide-up': '向上滑入',
+  'slide-down': '向下滑入',
+  'smart-animate': '智能动画',
+}
+
 /** 页面实际底色（语义 token 或任意 CSS 颜色） */
 export function pageBackground(page) {
   const value = page && typeof page.bg === 'string' ? page.bg.trim() : ''

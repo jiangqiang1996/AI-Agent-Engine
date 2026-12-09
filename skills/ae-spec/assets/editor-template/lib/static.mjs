@@ -36,27 +36,30 @@ function renderPins(targetId, annotationsByTarget) {
   return `<span class="pin pin-${escapeHtml(first.severity || 'minor')}" title="${escapeHtml(first.text || '')}">${list.length}</span>`
 }
 
-function renderPageElements(page, annotationsByTarget, catalog, pageIndex) {
+function renderPageElements(page, annotationsByTarget, catalog, pageIndex, options = {}) {
   const theme = pageTheme(page)
   const bg = pageBackground(page)
   const overlay = normalizePresent(page.present) !== 'page'
-  return (Array.isArray(page.elements) ? page.elements : []).map((element) => {
+  return (Array.isArray(page.elements) ? page.elements : []).filter((element) => element && !element.hidden).map((element) => {
     const style = `position:absolute;left:${Math.round(Number(element.x) || 0)}px;top:${Math.round(Number(element.y) || 0)}px;width:${Math.round(Number(element.w) || 100)}px;height:${Math.round(Number(element.h) || 60)}px`
     const link = elementLinkValue(element)
+    const transition = element.link && element.link.transition ? ` data-transition="${escapeHtml(element.link.transition)}"` : ''
     const inner = renderElementInner(element, {
       width: Number(element.w) || 100,
       height: Number(element.h) || 60,
       theme,
       bg,
-    }, catalog)
+      elementId: element.id,
+    }, catalog, options)
     // 组件内的菜单 / 按钮统一接线：显式目标 > 同名热区 > 页面名 > 通用动作
     const wired = wireControls(inner, pageIndex, { overlay, hotspots: element.hotspots, elementLink: link })
     const hotspots = (Array.isArray(element.hotspots) ? element.hotspots : []).map((hotspot) => {
       const hotspotLink = elementLinkValue(hotspot)
+      const hotspotTransition = hotspot.link && hotspot.link.transition ? ` data-transition="${escapeHtml(hotspot.link.transition)}"` : ''
       const hotspotStyle = `position:absolute;left:${Math.round(Number(hotspot.x) || 0)}px;top:${Math.round(Number(hotspot.y) || 0)}px;width:${Math.round(Number(hotspot.w) || 40)}px;height:${Math.round(Number(hotspot.h) || 30)}px`
-      return `<div class="hotspot"${hotspotLink ? ` data-link="${escapeHtml(hotspotLink)}"` : ''} title="${escapeHtml(hotspot.label || '按钮交互')}" style="${hotspotStyle}"></div>`
+      return `<div class="hotspot"${hotspotLink ? ` data-link="${escapeHtml(hotspotLink)}"` : ''}${hotspotTransition} title="${escapeHtml(hotspot.label || '按钮交互')}" style="${hotspotStyle}"></div>`
     }).join('')
-    return `<div class="el el-${escapeHtml(element.kind)}${link ? ' linked' : ''}" id="${escapeHtml(element.id)}"${link ? ` data-link="${escapeHtml(link)}"` : ''} style="${style}">${renderPins(element.id, annotationsByTarget)}${wired.html}${hotspots}</div>`
+    return `<div class="el el-${escapeHtml(element.kind)}${link ? ' linked' : ''}" id="${escapeHtml(element.id)}"${link ? ` data-link="${escapeHtml(link)}"` : ''}${transition} style="${style}">${renderPins(element.id, annotationsByTarget)}${wired.html}${hotspots}</div>`
   }).join('')
 }
 
@@ -89,8 +92,9 @@ export function renderProtoBar(pages, options = {}) {
  * @param {Map<string,object[]>} annotationsByTarget
  * @param {Map<string,object>|object[]} catalog
  * @param {{id:string,name:string}[]} pageIndex
+ * @param {{interactive?:boolean}} [options] 原型工程导出时用 interactive 渲染真实控件
  */
-export function renderPageMarkup(page, annotationsByTarget, catalog, pageIndex) {
+export function renderPageMarkup(page, annotationsByTarget, catalog, pageIndex, options = {}) {
   const present = normalizePresent(page.present)
   const stacked = present !== 'page'
   const w = Math.round(Number(page.width) || 1440)
@@ -100,7 +104,7 @@ export function renderPageMarkup(page, annotationsByTarget, catalog, pageIndex) 
   const innerStyle = sizeStyle ? ` style="${sizeStyle}background:${escapeHtml(pageBackground(page))}"` : ''
   // 叠加页的外层只做遮罩：底色写在内容层，避免外层背景盖住遮罩与底层页
   const outerBackground = stacked ? '' : `background:${escapeHtml(pageBackground(page))}`
-  return `<div class="proto-page" data-page="${escapeHtml(page.id)}" data-present="${escapeHtml(present)}" data-theme="${pageTheme(page)}" data-overlay="${stacked ? 'true' : 'false'}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;${outerBackground}"><div class="page-inner"${innerStyle}>${renderPageElements(page, annotationsByTarget, catalog, pageIndex)}</div>${renderPins(page.id, annotationsByTarget)}</div>`
+  return `<div class="proto-page" data-page="${escapeHtml(page.id)}" data-present="${escapeHtml(present)}" data-theme="${pageTheme(page)}" data-overlay="${stacked ? 'true' : 'false'}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;${outerBackground}"><div class="page-inner"${innerStyle}>${renderPageElements(page, annotationsByTarget, catalog, pageIndex, options)}</div>${renderPins(page.id, annotationsByTarget)}</div>`
 }
 
 function renderPrototype(spec, annotationsByTarget, catalog) {
@@ -231,6 +235,19 @@ const PROTO_STYLE = [
   '.proto-page[data-present="drawer-left"] .page-inner{position:absolute;left:0;top:0;height:100%!important;max-width:100%;box-shadow:18px 0 50px rgba(15,23,42,.32);overflow:auto;animation:proto-drawer-left .22s ease-out}',
   '@keyframes proto-drawer-right{from{transform:translateX(100%)}to{transform:translateX(0)}}',
   '@keyframes proto-drawer-left{from{transform:translateX(-100%)}to{transform:translateX(0)}}',
+  // 元素跳转的转场动画（data-transition）：进入目标页时播放一次
+  '.proto-page.proto-enter-dissolve{animation:proto-enter-dissolve .18s ease-out}',
+  '.proto-page.proto-enter-slide-left{animation:proto-enter-slide-left .22s ease-out}',
+  '.proto-page.proto-enter-slide-right{animation:proto-enter-slide-right .22s ease-out}',
+  '.proto-page.proto-enter-slide-up{animation:proto-enter-slide-up .22s ease-out}',
+  '.proto-page.proto-enter-slide-down{animation:proto-enter-slide-down .22s ease-out}',
+  '.proto-page.proto-enter-smart-animate{animation:proto-enter-smart-animate .24s ease-out}',
+  '@keyframes proto-enter-dissolve{from{opacity:0}to{opacity:1}}',
+  '@keyframes proto-enter-slide-left{from{opacity:.45;transform:translateX(32px)}to{opacity:1;transform:translateX(0)}}',
+  '@keyframes proto-enter-slide-right{from{opacity:.45;transform:translateX(-32px)}to{opacity:1;transform:translateX(0)}}',
+  '@keyframes proto-enter-slide-up{from{opacity:.45;transform:translateY(32px)}to{opacity:1;transform:translateY(0)}}',
+  '@keyframes proto-enter-slide-down{from{opacity:.45;transform:translateY(-32px)}to{opacity:1;transform:translateY(0)}}',
+  '@keyframes proto-enter-smart-animate{from{opacity:.2;transform:scale(.97)}to{opacity:1;transform:scale(1)}}',
   '.proto-page[data-overlay="true"].active{display:block}',
   '#proto.proto-fs{position:fixed;inset:0;z-index:1000;margin:0;background:#0f172a;display:flex;flex-direction:column;padding:0}',
   'body.proto-fs{overflow:hidden}',

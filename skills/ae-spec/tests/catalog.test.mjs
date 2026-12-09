@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { loadCatalog, wireControls } from '../assets/editor-template/lib/model.mjs'
+import { loadCatalog, validateCatalogDef, wireControls } from '../assets/editor-template/lib/model.mjs'
 
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CATALOG_DIR = join(SKILL_DIR, 'assets', 'editor-template', 'catalog')
@@ -44,6 +44,17 @@ test('所有 id 全局唯一', () => {
     assert.equal(seen.has(id), false, `id 重复："${id}" 同时出现在 ${seen.get(id)} 与 ${file}`)
     seen.set(id, file)
   }
+})
+
+test('树节点 data-prop 用完整嵌套路径，就地编辑不会写到别的节点', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-tree-path') })
+  const tree = catalog.entries.get('comp-tree')
+  const html = tree.render(JSON.parse(JSON.stringify(tree.defaultProps)), { width: tree.size.w, height: tree.size.h, theme: 'light' })
+  assert.match(html, /data-prop="nodes\.0\.label"/)
+  assert.match(html, /data-prop="nodes\.0\.children\.0\.label"/)
+  assert.match(html, /data-prop="nodes\.0\.children\.0\.children\.0\.label"/)
+  assert.match(html, /data-prop="nodes\.0\.children\.1\.label"/)
+  assert.ok(!/data-prop="nodes\.1\.label"/.test(html), '不能把子节点索引当成根节点索引')
 })
 
 test('图表图例不与标题叠字：有标题时图例下移，条目多时换行', async () => {
@@ -292,6 +303,34 @@ test('目录条目在深浅两种底色下都要有可读性区分（组件除�
     const dark = entry.render(entry.defaultProps, { width: 400, height: 300, theme: 'dark' })
     assert.notEqual(light, dark, `${id} 在深浅底色下渲染完全相同，说明没有跟随页面底色`)
   }
+})
+
+test('表单类条目的 interactive 输出真实原生控件，且对畸形 props 不崩溃', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-native') })
+  const nativeIds = [
+    'comp-input', 'comp-textarea', 'comp-select', 'comp-checkbox', 'comp-radio',
+    'comp-switch', 'comp-date', 'comp-upload', 'comp-form', 'comp-filter', 'comp-button',
+  ]
+  for (const id of nativeIds) {
+    const entry = catalog.entries.get(id)
+    assert.ok(entry, `缺少 ${id}`)
+    assert.equal(typeof entry.interactive, 'function', `${id} 应提供 interactive`)
+    const html = entry.interactive(entry.defaultProps || {}, {
+      width: entry.size.w, height: entry.size.h, theme: 'light', elementId: 'el-test',
+    })
+    assert.match(html, /<(input|select|textarea|button)/, `${id} 应输出真实控件`)
+    assert.doesNotThrow(() => {
+      const out = entry.interactive({ items: [{}], options: [1, null], values: 'x' }, {
+        width: 300, height: 200, theme: 'dark',
+      })
+      assert.equal(typeof out, 'string')
+    }, `${id} 在畸形 props 时崩溃`)
+  }
+
+  assert.match(
+    validateCatalogDef({ id: 'a', kind: 'component', name: 'n', render: () => '', interactive: 'x' }),
+    /interactive/,
+  )
 })
 
 test('地图数据集完整：三级下钻、区域路径有效、区域名可解析', async () => {

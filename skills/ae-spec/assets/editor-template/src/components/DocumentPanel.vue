@@ -5,7 +5,7 @@
  * 文档是完整的文本：章节独立存在，`pageIds` 只是可选的「对应原型」关系。
  * 文档批注不在这个组件里编辑，但大纲会显示每个章节的批注数量。
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { DOC_SNIPPETS, detectVisualTerms, insertSnippet, markdownWordCount, sectionTitleOf } from '../document.js'
 import { renderMarkdown } from '../markdown.js'
 
@@ -26,6 +26,9 @@ const mode = ref('split')
 const snippetId = ref(DOC_SNIPPETS[0].id)
 const linkPageId = ref('')
 const textareaRef = ref(null)
+const previewRef = ref(null)
+/** 分栏同步：记录程序化滚动到的位置，回声中忽略，避免两栏互相触发 */
+let syncedScroll = null
 
 const currentSection = computed(
   () => props.sections.find((section) => section.id === props.selectedSectionId) || props.sections[0] || null,
@@ -92,6 +95,41 @@ function addLink() {
   emit('link-page', currentSection.value.id, linkPageId.value)
   linkPageId.value = ''
 }
+
+/**
+ * 分栏模式下两栏按滚动比例双向同步：编辑区与预览区高度不同，
+ * 用「已滚动比例」而非绝对像素对齐，长文档也能保持同一位置。
+ */
+function syncScroll(source, target) {
+  if (mode.value !== 'split' || !source || !target) return
+  // 目标位置是自己刚滚过去的，这次 scroll 是回声，不反向同步
+  if (syncedScroll && syncedScroll.el === source && Math.abs(source.scrollTop - syncedScroll.top) <= 1) {
+    syncedScroll = null
+    return
+  }
+  const sourceMax = source.scrollHeight - source.clientHeight
+  const targetMax = target.scrollHeight - target.clientHeight
+  if (sourceMax <= 0 || targetMax <= 0) return
+  const next = Math.round((source.scrollTop / sourceMax) * targetMax)
+  if (Math.abs(target.scrollTop - next) <= 1) return
+  syncedScroll = { el: target, top: next }
+  target.scrollTop = next
+}
+
+function syncFromMarkdown() {
+  syncScroll(textareaRef.value, previewRef.value)
+}
+
+function syncFromPreview() {
+  syncScroll(previewRef.value, textareaRef.value)
+}
+
+// 切回分栏时把预览对齐到编辑区当前位置
+watch(mode, async (value) => {
+  if (value !== 'split') return
+  await nextTick()
+  syncFromMarkdown()
+})
 </script>
 
 <template>
@@ -185,8 +223,9 @@ function addLink() {
           spellcheck="false"
           placeholder="用 Markdown 写需求正文，例如：&#10;&#10;## 用户管理&#10;&#10;- 作为管理员，我希望…&#10;- 给定…，当…时，则…"
           @input="onInput"
+          @scroll="syncFromMarkdown"
         />
-        <article v-if="mode !== 'edit'" class="doc-preview md" v-html="previewHtml" />
+        <article v-if="mode !== 'edit'" ref="previewRef" class="doc-preview md" v-html="previewHtml" @scroll="syncFromPreview" />
       </div>
     </div>
     <div v-else class="doc-empty-panel">先新增一个章节，再开始写需求。</div>

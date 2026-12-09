@@ -90,8 +90,8 @@ export function cloneElementsWithGroups(elements, options = {}) {
     if (Array.isArray(clone.hotspots)) {
       clone.hotspots = clone.hotspots.map((hotspot) => ({ ...hotspot, id: newId('hs') }))
     }
-    if (pageW && clone.x + (Number(clone.w) || 0) > pageW) clone.x = Math.max(0, pageW - (Number(clone.w) || 0))
-    if (pageH && clone.y + (Number(clone.h) || 0) > pageH) clone.y = Math.max(0, pageH - (Number(clone.h) || 0))
+    if (pageW) clone.x = Math.min(Math.max(0, clone.x), Math.max(0, pageW - (Number(clone.w) || 0)))
+    if (pageH) clone.y = Math.min(Math.max(0, clone.y), Math.max(0, pageH - (Number(clone.h) || 0)))
     return clone
   })
 }

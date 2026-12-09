@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { defaultImage, defaultPage } from '../assets/editor-template/lib/model.mjs'
+import { defaultImage, defaultPage, loadCatalog, makeCatalogElement } from '../assets/editor-template/lib/model.mjs'
 import { workspaceDirs } from '../assets/editor-template/lib/paths.mjs'
 import { writeWorkspaceSpec } from '../assets/editor-template/lib/docs.mjs'
 import { projectPageFileName, runPrototypeExport } from '../assets/editor-template/lib/prototype-project.mjs'
@@ -37,6 +37,10 @@ function sampleSpec() {
     props: { text: '打开弹窗' }, link: { type: 'page', pageId: 'modal-add' },
   })
   home.elements.push(defaultImage({ id: 'logo', src: 'assets/logo.png', x: 20, y: 140 }))
+  home.elements.push({
+    id: 'field-name', kind: 'catalog', catalogId: 'comp-input', x: 20, y: 340, w: 240, h: 60,
+    props: { label: '名称', placeholder: '请输入名称' },
+  })
   list.elements.push({
     id: 'btn-back', kind: 'catalog', catalogId: 'comp-button', x: 20, y: 20, w: 120, h: 36,
     props: { text: '返回' }, link: { type: 'back' },
@@ -108,6 +112,10 @@ test('runPrototypeExport：多页面工程包含索引、每页文档、公共 C
     assert.ok(homeHtml.includes('<script src="../assets/js/runtime.js"></script>'), '必须是经典脚本')
     assert.ok(!homeHtml.includes('type="module"'), '双击打开不能用 ES module')
     assert.ok(homeHtml.includes('href="../assets/css/base.css"'))
+    assert.ok(!homeHtml.includes('proto-bar'), '导出页只有页面本身，不带原型查看器栏')
+    assert.ok(!homeHtml.includes('data-proto-back'), '导出页不带返回 / 重置按钮')
+    assert.ok(homeHtml.includes('<input type="text"'), '输入框应是真实原生控件')
+    assert.ok(homeHtml.includes('<button type="button"'), '按钮应是真实 button')
 
     const listHtml = readFileSync(join(dir, 'pages', 'list.html'), 'utf8')
     assert.ok(listHtml.includes('data-start="list"'))
@@ -139,6 +147,51 @@ test('runPrototypeExport：多页面工程包含索引、每页文档、公共 C
     const paths = result.entries.map((entry) => entry.path)
     assert.deepEqual(paths, [...paths].sort(), '条目按路径排序')
     assert.equal(new Set(paths).size, paths.length, '条目路径不重复')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('runPrototypeExport：新增表单组件在工程里输出真实原生控件', async () => {
+  const root = makeTmp()
+  try {
+    const workspace = workspaceDirs(root, WORK)
+    mkdirSync(workspace.assetsDir, { recursive: true })
+    writeFileSync(join(workspace.assetsDir, 'logo.png'), pngBytes())
+    const spec = sampleSpec()
+    const catalog = await loadCatalog({ projectDir: join(root, 'no-such-catalog') })
+    const controls = defaultPage({ id: 'controls', name: '控件页', width: 1440, height: 1200 })
+    const place = (id, x, y) => makeCatalogElement(catalog.entries.get(id), { id, x, y })
+    controls.elements.push(
+      place('comp-transfer', 20, 20),
+      place('comp-cascader', 680, 20),
+      place('comp-slider', 20, 380),
+      place('comp-input-number', 360, 380),
+      place('comp-time-picker', 600, 380),
+      place('comp-color-picker', 880, 380),
+    )
+    spec.prototype.pages.push(controls)
+    writeWorkspaceSpec(workspace, spec)
+
+    const result = await runPrototypeExport({ workspace })
+    assert.equal(
+      result.ok,
+      true,
+      JSON.stringify({
+        problems: result.render && result.render.problems,
+        hard: result.hardConsistency,
+        missingImages: result.missingImages,
+        missingDocs: result.missingDocs,
+      }),
+    )
+    const html = readFileSync(join(result.projectDir, 'pages', 'controls.html'), 'utf8')
+    assert.match(html, /<input type="range"/, '滑块应输出 range')
+    assert.match(html, /<input type="number"/, '数字输入框应输出 number')
+    assert.match(html, /<input type="time"/, '时间选择应输出 time')
+    assert.match(html, /<input type="color"/, '颜色选择应输出 color')
+    assert.match(html, /<select/, '级联选择应输出 select')
+    assert.match(html, /<input type="checkbox"/, '穿梭框应输出 checkbox')
+    assert.ok(!html.includes('proto-bar'), '仍然只保留页面本身')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

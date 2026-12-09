@@ -7,7 +7,7 @@ import { esc, num, field, box, ctrl } from './_helpers.js'
 
 const LABEL_STYLE = 'font-size:12px;margin-bottom:4px;display:block'
 
-function fieldControl(field, index, theme) {
+function fieldControl(field, index, theme, native, group) {
   const dark = theme === 'dark'
   const border = '1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6')
   const bg = dark ? 'rgba(10,24,42,.7)' : '#ffffff'
@@ -15,6 +15,8 @@ function fieldControl(field, index, theme) {
   const placeholder = dark ? '#64748b' : '#9aa4b2'
   const value = field.value == null ? '' : String(field.value)
   const type = field.type || 'text'
+
+  if (native) return nativeControl(field, index, theme, group)
 
   if (type === 'textarea') {
     return '<div style="min-height:' + num(field.rows, 3) * 22 + 'px;padding:8px;border:' + border + ';border-radius:6px;background:' + bg + ';color:' + (value ? color : placeholder) + ';font-size:12px;line-height:1.6">' +
@@ -58,6 +60,104 @@ function fieldControl(field, index, theme) {
     esc(value || field.placeholder || '请输入') + '</div>'
 }
 
+/** 导出开发工程：按字段类型输出真实的原生控件 */
+function nativeControl(field, index, theme, group) {
+  const dark = theme === 'dark'
+  const border = '1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6')
+  const bg = dark ? 'rgba(10,24,42,.7)' : '#ffffff'
+  const color = dark ? '#cbd5e1' : '#374151'
+  const value = field.value == null ? '' : String(field.value)
+  const type = field.type || 'text'
+  const base = 'width:100%;box-sizing:border-box;height:32px;padding:0 8px;border:' + border + ';border-radius:6px;background:' + bg + ';color:' + color + ';font-size:12px;font-family:inherit;outline:none;'
+
+  if (type === 'textarea') {
+    return '<textarea placeholder="' + esc(field.placeholder || '请输入') + '" style="' + base + 'height:' + num(field.rows, 3) * 22 + 'px;padding:8px;line-height:1.6;resize:vertical">' + esc(value) + '</textarea>'
+  }
+  if (type === 'select') {
+    const options = Array.isArray(field.options) ? field.options : []
+    return '<select style="' + base + '">' + options.map((option) => '<option' + (String(option) === value ? ' selected' : '') + '>' + esc(option) + '</option>').join('') + '</select>'
+  }
+  if (type === 'date') {
+    return '<input type="date" value="' + esc(value) + '" style="' + base + '">'
+  }
+  if (type === 'switch') {
+    return '<label style="height:32px;display:flex;align-items:center;gap:6px;font-size:12px;color:' + color + ';cursor:pointer"><input type="checkbox"' + (field.value ? ' checked' : '') + ' style="width:16px;height:16px;accent-color:#3b6ef5">' + esc(field.checkedText || '启用') + '</label>'
+  }
+  if (type === 'radio' || type === 'checkbox') {
+    const options = Array.isArray(field.options) ? field.options : []
+    const selected = Array.isArray(field.value) ? field.value.map(String) : [String(field.value ?? '')]
+    const name = (group || 'form') + '-' + index
+    return '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:32px">' + options.map((option, optionIndex) =>
+      '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:' + color + '"><input type="' + type + '" name="' + esc(name + '-' + optionIndex) + '" value="' + esc(option) + '"' + (selected.includes(String(option)) ? ' checked' : '') + ' style="accent-color:#3b6ef5">' + esc(option) + '</label>',
+    ).join('') + '</div>'
+  }
+  if (type === 'upload') {
+    return '<input type="file" style="width:100%;font-size:12px;color:' + color + '">'
+  }
+  if (type === 'password') {
+    return '<input type="password" placeholder="' + esc(field.placeholder || '请输入') + '" style="' + base + '">'
+  }
+  const inputType = type === 'number' ? 'number' : 'text'
+  return '<input type="' + inputType + '" placeholder="' + esc(field.placeholder || '请输入') + '"' + (value ? ' value="' + esc(value) + '"' : '') + ' style="' + base + '">'
+}
+
+/** 表单区块布局：画布 mock 与导出的真实控件共用同一套栅格 */
+function renderForm(props, ctx, native) {
+  const theme = ctx && ctx.theme === 'dark' ? 'dark' : 'light'
+  const dark = theme === 'dark'
+  const items = Array.isArray(props.items) ? props.items : []
+  const columns = Math.max(1, num(props.columns, 2))
+  const labelColor = dark ? '#94a3b8' : '#52606d'
+  const group = 'form-' + String((ctx && ctx.elementId) || 'element')
+
+  const cells = items
+    .map((item, index) => {
+      const span = Math.max(1, Math.min(columns, num(item && item.span, 1)))
+      const label = item && item.label ? item.label : ''
+      const required = item && item.required ? '<span style="color:#dc2626;margin-right:2px">*</span>' : ''
+      const labelHtml = label
+        ? '<label style="' + LABEL_STYLE + ';color:' + labelColor + '">' + required + (native ? esc(label) : field('items.' + index + '.label', label)) + '</label>'
+        : ''
+      return (
+        '<div style="grid-column:span ' + span + ';min-width:0">' +
+        labelHtml +
+        fieldControl(item || {}, index, theme, native, group) +
+        (item && item.help ? '<div style="font-size:11px;color:' + (dark ? '#64748b' : '#9aa4b2') + ';margin-top:3px">' + esc(item.help) + '</div>' : '') +
+        '</div>'
+      )
+    })
+    .join('')
+
+  const action = (text, primary) => {
+    const style = 'height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;cursor:pointer;font-size:12px;font-family:inherit;' +
+      (primary
+        ? 'background:#3b6ef5;color:#fff;border:0'
+        : 'border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';background:transparent')
+    return native
+      ? '<button type="button" ' + ctrl('button', text, { act: 'nav' }) + ' style="' + style + '">' + esc(text) + '</button>'
+      : '<span ' + ctrl('button', text, { act: 'nav' }) + ' style="' + style + '">' + field(primary ? 'okText' : 'cancelText', text) + '</span>'
+  }
+
+  const footer = props.showFooter === false
+    ? ''
+    : '<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid ' + (dark ? 'rgba(120,160,220,.18)' : '#eef1f6') + '">' +
+      action(props.cancelText || '取消', false) +
+      action(props.okText || '确定', true) +
+      '</div>'
+
+  return box(
+    '<div style="width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:14px;overflow:auto">' +
+    '<div style="display:grid;grid-template-columns:repeat(' + columns + ',minmax(0,1fr));gap:12px">' + cells + '</div>' +
+    (footer ? '<div style="margin-top:auto">' + footer + '</div>' : '') +
+    '</div>',
+    {
+      bg: dark ? 'rgba(12,32,54,.5)' : '#ffffff',
+      border: '1px solid ' + (dark ? 'rgba(120,160,220,.2)' : '#e3e6ec'),
+      radius: 8,
+    },
+  )
+}
+
 export default {
   id: 'comp-form',
   kind: 'component',
@@ -91,44 +191,10 @@ export default {
     { key: 'okText', label: '确定按钮', type: 'text', group: '显示' },
   ],
   render(props, ctx) {
-    const theme = ctx && ctx.theme === 'dark' ? 'dark' : 'light'
-    const dark = theme === 'dark'
-    const items = Array.isArray(props.items) ? props.items : []
-    const columns = Math.max(1, num(props.columns, 2))
-    const labelColor = dark ? '#94a3b8' : '#52606d'
-
-    const cells = items
-      .map((item, index) => {
-        const span = Math.max(1, Math.min(columns, num(item && item.span, 1)))
-        const label = item && item.label ? item.label : ''
-        const required = item && item.required ? '<span style="color:#dc2626;margin-right:2px">*</span>' : ''
-        return (
-          '<div style="grid-column:span ' + span + ';min-width:0">' +
-          (label ? '<label style="' + LABEL_STYLE + ';color:' + labelColor + '">' + required + field('items.' + index + '.label', label) + '</label>' : '') +
-          fieldControl(item || {}, index, theme) +
-          (item && item.help ? '<div style="font-size:11px;color:' + (dark ? '#64748b' : '#9aa4b2') + ';margin-top:3px">' + esc(item.help) + '</div>' : '') +
-          '</div>'
-        )
-      })
-      .join('')
-
-    const footer = props.showFooter === false
-      ? ''
-      : '<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid ' + (dark ? 'rgba(120,160,220,.18)' : '#eef1f6') + '">' +
-        '<span ' + ctrl('button', props.cancelText || '取消', { act: 'nav' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;cursor:pointer;border:1px solid ' + (dark ? 'rgba(120,160,220,.3)' : '#d0d7e6') + ';color:' + (dark ? '#cbd5e1' : '#374151') + ';font-size:12px">' + field('cancelText', props.cancelText || '取消') + '</span>' +
-        '<span ' + ctrl('button', props.okText || '确定', { act: 'nav' }) + ' style="height:32px;display:inline-flex;align-items:center;padding:0 18px;border-radius:6px;cursor:pointer;background:#3b6ef5;color:#fff;font-size:12px">' + field('okText', props.okText || '确定') + '</span>' +
-        '</div>'
-
-    return box(
-      '<div style="width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:14px;overflow:auto">' +
-      '<div style="display:grid;grid-template-columns:repeat(' + columns + ',minmax(0,1fr));gap:12px">' + cells + '</div>' +
-      (footer ? '<div style="margin-top:auto">' + footer + '</div>' : '') +
-      '</div>',
-      {
-        bg: dark ? 'rgba(12,32,54,.5)' : '#ffffff',
-        border: '1px solid ' + (dark ? 'rgba(120,160,220,.2)' : '#e3e6ec'),
-        radius: 8,
-      },
-    )
+    return renderForm(props, ctx, false)
+  },
+  /** 导出开发工程：表单字段是真实的原生控件 */
+  interactive(props, ctx) {
+    return renderForm(props, ctx, true)
   },
 }

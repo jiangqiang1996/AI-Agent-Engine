@@ -148,9 +148,33 @@ export function runPrototype(adapter = null) {
   }
 
   /** 跟随 data-link 取值 */
-  function followLink(value) {
+  function followLink(value, transition) {
     if (value === 'back' || value === 'close') back()
-    else if (value && value.indexOf('page:') === 0) nav(value.slice(5))
+    else if (value && value.indexOf('page:') === 0) nav(value.slice(5), transition)
+  }
+
+  /** 点击目标所在链路上的转场动画（写在元素 / 热区的 data-transition 上） */
+  function transitionOf(node) {
+    if (!node || !node.closest) return ''
+    const holder = node.closest('[data-transition]')
+    return holder ? holder.getAttribute('data-transition') || '' : ''
+  }
+
+  /** 播放一次进入动画；动画结束即移除，避免影响后续切换 */
+  function playTransition(id, transition) {
+    if (!transition) return
+    const page = pages[id]
+    if (!page) return
+    const cls = 'proto-enter-' + transition
+    page.classList.remove(cls)
+    // 强制重排，让同名动画可以重新播放
+    void page.offsetWidth
+    page.classList.add(cls)
+    const done = () => {
+      page.classList.remove(cls)
+      page.removeEventListener('animationend', done)
+    }
+    page.addEventListener('animationend', done)
   }
 
   /**
@@ -165,9 +189,9 @@ export function runPrototype(adapter = null) {
       if (el.closest('.hotspot')) continue
       if (el.contains(overlay)) break
       const goto = el.closest('[data-goto]')
-      if (goto && !goto.contains(overlay)) return { goto: goto.getAttribute('data-goto') }
+      if (goto && !goto.contains(overlay)) return { goto: goto.getAttribute('data-goto'), transition: transitionOf(goto) }
       const link = el.closest('[data-link]')
-      if (link && !link.contains(overlay)) return { link: link.getAttribute('data-link') }
+      if (link && !link.contains(overlay)) return { link: link.getAttribute('data-link'), transition: transitionOf(link) }
     }
     return null
   }
@@ -297,7 +321,7 @@ export function runPrototype(adapter = null) {
     filterAnnotations()
   }
 
-  function nav(id) {
+  function nav(id, transition) {
     // 多页面工程里目标页可能是另一份文档：交给 adapter 做真实文件跳转
     if (!pages[id]) {
       if (adapter && typeof adapter.navigate === 'function') adapter.navigate(id)
@@ -311,6 +335,7 @@ export function runPrototype(adapter = null) {
       basePage = id
     }
     render()
+    playTransition(id, transition)
   }
 
   function back() {
@@ -515,11 +540,16 @@ export function runPrototype(adapter = null) {
     const value = scope.querySelector('[data-step-value]')
     if (!value) return
     const delta = Number(control.getAttribute('data-step')) || 0
-    const min = Number(control.getAttribute('data-step-min'))
-    const max = Number(control.getAttribute('data-step-max'))
     let next = (Number(value.textContent) || 0) + delta
-    if (Number.isFinite(min)) next = Math.max(min, next)
-    if (Number.isFinite(max)) next = Math.min(max, next)
+    // 只有显式声明了边界才夹取；缺省表示无界，不能把 null 当成 0
+    if (control.hasAttribute('data-step-min')) {
+      const min = Number(control.getAttribute('data-step-min'))
+      if (Number.isFinite(min)) next = Math.max(min, next)
+    }
+    if (control.hasAttribute('data-step-max')) {
+      const max = Number(control.getAttribute('data-step-max'))
+      if (Number.isFinite(max)) next = Math.min(max, next)
+    }
     value.textContent = String(next)
   }
 
@@ -549,7 +579,7 @@ export function runPrototype(adapter = null) {
     const goto = control.getAttribute('data-goto')
     if (goto) {
       setView('proto')
-      nav(goto)
+      nav(goto, transitionOf(control))
       return true
     }
     // 地图区域 / 返回与鼠标点击保持同一优先级
@@ -564,14 +594,14 @@ export function runPrototype(adapter = null) {
     }
     const link = control.getAttribute('data-link')
     if (link) {
-      followLink(link)
+      followLink(link, transitionOf(control))
       return true
     }
     // 控件文字与页面名一致时优先跳转（菜单项 / 页签 / 面包屑的默认行为；展开类控件先展开）
     if (control.getAttribute('data-toggle') !== 'open') {
       const auto = autoPageId(control)
       if (auto) {
-        nav(auto)
+        nav(auto, transitionOf(control))
         return true
       }
     }
@@ -682,9 +712,9 @@ export function runPrototype(adapter = null) {
       event.preventDefault()
       if (below.goto != null) {
         setView('proto')
-        nav(below.goto)
+        nav(below.goto, below.transition)
       } else {
-        followLink(below.link)
+        followLink(below.link, below.transition)
       }
       return
     }
@@ -694,13 +724,13 @@ export function runPrototype(adapter = null) {
     const namedLink = named ? named.getAttribute('data-link') : null
     if (namedLink != null) {
       event.preventDefault()
-      followLink(namedLink)
+      followLink(namedLink, named.getAttribute('data-transition') || '')
       return
     }
     const goto = target.closest('[data-goto]')
     if (goto) {
       setView('proto')
-      nav(goto.getAttribute('data-goto'))
+      nav(goto.getAttribute('data-goto'), transitionOf(goto))
       return
     }
     const drillBackBtn = target.closest('[data-drill-back]')
@@ -709,7 +739,7 @@ export function runPrototype(adapter = null) {
     if (drillRegion) return drillTo(drillRegion.closest('.map-drill'), drillRegion.getAttribute('data-drill'))
     const linked = target.closest('[data-link]')
     if (linked) {
-      followLink(linked.getAttribute('data-link'))
+      followLink(linked.getAttribute('data-link'), transitionOf(linked))
       event.preventDefault()
       return
     }
@@ -724,7 +754,7 @@ export function runPrototype(adapter = null) {
     const auto = autoPageId(target)
     if (auto) {
       event.preventDefault()
-      nav(auto)
+      nav(auto, transitionOf(target))
     }
   })
 
@@ -760,7 +790,7 @@ export function runPrototype(adapter = null) {
       const goto = target.closest('[data-goto]')
       if (goto && !root.contains(goto)) {
         setView('proto')
-        nav(goto.getAttribute('data-goto'))
+        nav(goto.getAttribute('data-goto'), transitionOf(goto))
         return
       }
       const anno = target.closest('[data-anno-target]')

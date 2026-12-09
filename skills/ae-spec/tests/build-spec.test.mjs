@@ -79,15 +79,19 @@ test('目录契约校验与安全文件名', () => {
   assert.match(validateCatalogDef({ id: 'a', kind: 'widget', name: 'n', render: () => '' }), /kind/)
 })
 
-test('内置目录：81 个条目、14 张图表，且不再包含与 present 冲突的弹窗/抽屉占位', async () => {
+test('内置目录：102 个条目、14 张图表，且不再包含与 present 冲突的弹窗/抽屉占位', async () => {
   const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog') })
   assert.deepEqual(catalog.errors, [])
-  assert.equal(catalog.entries.size, 81)
+  assert.equal(catalog.entries.size, 102)
   assert.equal([...catalog.entries.values()].filter((entry) => entry.kind === 'chart').length, 14)
   for (const id of ['comp-modal', 'comp-drawer', 'comp-map', 'comp-video']) {
     assert.equal(catalog.entries.has(id), false, `不应再内置 ${id}`)
   }
   for (const id of ['comp-rule', 'screen-crud', 'screen-shell', 'chart-map', 'screen-map', 'comp-table']) {
+    assert.equal(catalog.entries.has(id), true, `缺少 ${id}`)
+  }
+  // Element Plus 风格补齐：表单、反馈、导航各取代表
+  for (const id of ['comp-transfer', 'comp-cascader', 'comp-slider', 'comp-input-number', 'comp-time-picker', 'comp-color-picker', 'comp-skeleton', 'comp-result', 'comp-tag', 'comp-dropdown', 'comp-popover', 'comp-tooltip', 'comp-popconfirm', 'comp-notification', 'comp-loading', 'comp-splitter', 'comp-segmented', 'comp-anchor', 'comp-tour', 'comp-watermark', 'comp-dialog']) {
     assert.equal(catalog.entries.has(id), true, `缺少 ${id}`)
   }
   for (const helper of ['_helpers', '_geo', '_geo-data', '_cells']) {

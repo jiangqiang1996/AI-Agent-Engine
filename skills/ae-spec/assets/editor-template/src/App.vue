@@ -4,6 +4,7 @@ import CatalogPanel from './components/CatalogPanel.vue'
 import CanvasStage from './components/CanvasStage.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import DocumentPanel from './components/DocumentPanel.vue'
+import FlowPanel from './components/FlowPanel.vue'
 import LayerList from './components/LayerList.vue'
 import AnnotationPanel from './components/AnnotationPanel.vue'
 import PreviewOverlay from './components/PreviewOverlay.vue'
@@ -20,7 +21,7 @@ import { collectFields } from './render.js'
 import { clamp, newId } from './model.js'
 import { ACTIONS, allowedWhileEditing, isEditableTarget, nudgeDelta, resolveShortcut, shortcutLabel } from './shortcuts.js'
 import {
-  alignElement, parseClipboard, pasteElements, reorderElement, serializeClipboard,
+  parseClipboard, pasteElements, reorderElement, serializeClipboard,
 } from './clipboard.js'
 import {
   clonePage, expandSelectionToGroups, groupMemberIds, groupSelected, pageSnapshot, ungroupSelected,
@@ -30,7 +31,7 @@ import { newSection, sectionTitleOf } from './document.js'
 import {
   cycleSelection, isWholeGroupSelected, marqueeSelection, selectAll, selectSingle, selectedElements,
 } from './selection.js'
-import { findFreeSpot, rectsIntersect } from './geometry.js'
+import { findFreeSpot, rectsIntersect, boundsOf, distributePatches, alignWithin } from './geometry.js'
 
 const {
   spec, pages, status, dirty, canUndo, canRedo,
@@ -56,6 +57,8 @@ const rightTab = ref('props')
 const selectedSectionId = ref('')
 /** 文档批注抽屉是否展开 */
 const docAnnoOpen = ref(false)
+/** 连线模式：持有元素 id；此时点页面页签 = 建立跳转，而不是切换页面 */
+const connectSourceId = ref('')
 
 /** 内部剪贴板：{ elements, page } */
 const clipboard = ref({ elements: [], page: null })
@@ -74,6 +77,8 @@ function canvasEl() {
 const page = computed(() => pages.value.find((p) => p.id === currentPageId.value) || pages.value[0] || null)
 const elements = computed(() => page.value?.elements || [])
 const selectedEls = computed(() => selectedElements(elements.value, selectedIds.value))
+/** 可编辑的选中项：锁定元素只能从图层面板解锁，画布操作一律跳过 */
+const editableEls = computed(() => selectedEls.value.filter((el) => !el.locked))
 const primaryEl = computed(() => selectedEls.value[0] || null)
 const primaryId = computed(() => (selectedIds.value.length ? selectedIds.value[0] : ''))
 const selectedDef = computed(() => (primaryEl.value?.catalogId ? catalog.defOf(primaryEl.value.catalogId) : null))
@@ -151,7 +156,7 @@ const textFields = computed(() => {
   }
 })
 
-const { draft, guides, startDrag, startResize, fitZoom: fitZoomOf } = useCanvasInteraction({
+const { draft, guides, startDrag, startResize, startBoxResize, fitZoom: fitZoomOf } = useCanvasInteraction({
   zoom,
   elements,
   page,
@@ -159,6 +164,12 @@ const { draft, guides, startDrag, startResize, fitZoom: fitZoomOf } = useCanvasI
   onPatch: (patches) => updateElements(patches, { key: 'drag' }),
   onDuplicateForDrag: (ids) => duplicateForDrag(ids),
 })
+
+/** 多选整体缩放：把当前选区交给画布交互（锁定元素不参与） */
+function startSelectionResize(event, handle) {
+  if (editableEls.value.length < 2) return
+  startBoxResize(event, handle, editableEls.value)
+}
 const exporter = useExport({ setStatus, stageRef, page })
 const {
   previewOpen, previewHtml, previewLoading, previewError,
@@ -241,6 +252,38 @@ function zoomReset() {
   setStatus('缩放 100%')
 }
 
+/** 缩放到选中元素（Figma 的 Shift+2）：按选区包围盒定缩放并滚动居中 */
+function zoomToSelection() {
+  const box = boundsOf(selectedEls.value)
+  if (!box) {
+    setStatus('先选中元素再缩放到选区')
+    return false
+  }
+  const area = canvasEl()
+  const stage = stageRef.value
+  if (!area || !stage) return false
+  const areaRect = area.getBoundingClientRect()
+  const stageRect = stage.getBoundingClientRect()
+  // 页面坐标原点在滚动内容中的位置（与当前缩放无关）
+  const originX = stageRect.left - areaRect.left + area.scrollLeft
+  const originY = stageRect.top - areaRect.top + area.scrollTop
+  const next = clamp(
+    Math.min(
+      (area.clientWidth - 80) / Math.max(1, box.w),
+      (area.clientHeight - 80) / Math.max(1, box.h),
+    ),
+    0.1,
+    2,
+  )
+  zoom.value = next
+  requestAnimationFrame(() => {
+    area.scrollLeft = originX + (box.x + box.w / 2) * next - area.clientWidth / 2
+    area.scrollTop = originY + (box.y + box.h / 2) * next - area.clientHeight / 2
+  })
+  setStatus(`已缩放到选中元素（${Math.round(next * 100)}%）`)
+  return true
+}
+
 /** 以指针为中心缩放（Figma 习惯：Ctrl/⌘ + 滚轮） */
 function zoomAt({ factor, clientX, clientY }) {
   const area = canvasEl()
@@ -272,7 +315,7 @@ function imageUrlOf(el) {
 }
 
 /* ---------------- 选择 ---------------- */
-function selectElement(id, toggle = false) {
+function selectElement(id, toggle = false, deep = false) {
   if (!id) {
     selectedIds.value = []
     selectedProp.value = ''
@@ -286,15 +329,24 @@ function selectElement(id, toggle = false) {
       next = allPicked ? next.filter((item) => item !== memberId) : (next.includes(memberId) ? next : [...next, memberId])
     }
     selectedIds.value = next
+  } else if (deep) {
+    // Figma 的深选：Ctrl/⌘ + 点击只选组合里的这一个子元素
+    selectedIds.value = [id]
   } else {
     selectedIds.value = selectSingle(elements.value, id)
   }
   selectedProp.value = ''
 }
 
+function selectDeep(id) {
+  selectElement(id, false, true)
+}
+
 function selectMany(rect) {
-  const ids = marqueeSelection(elements.value, rect, rectsIntersect)
-  selectedIds.value = expandSelectionToGroups(elements.value, ids)
+  // 隐藏与锁定的元素不参与框选：隐藏的看不见，锁定的不可编辑
+  const candidates = elements.value.filter((el) => el && !el.hidden && !el.locked)
+  const ids = marqueeSelection(candidates, rect, rectsIntersect)
+  selectedIds.value = expandSelectionToGroups(candidates, ids)
   if (ids.length) setStatus(`框选 ${ids.length} 个元素`)
 }
 
@@ -314,14 +366,50 @@ function cycleSelectionOrder(direction) {
 }
 
 function selectPage(id) {
+  // 连线模式：页签是跳转目标，不切换页面
+  if (connectSourceId.value) {
+    connectToPage(id)
+    return
+  }
   currentPageId.value = id
   clearSelection()
   pasteCount.value = 0
 }
 
+/** 开始连线：选中元素后，点任意页面页签完成跳转配置 */
+function startConnect() {
+  if (!primaryId.value) {
+    setStatus('先选中一个元素，再连线到页面')
+    return
+  }
+  connectSourceId.value = primaryId.value
+  setStatus('连线中：点击目标页面页签完成，Esc 取消')
+}
+
+function cancelConnect() {
+  if (!connectSourceId.value) return
+  connectSourceId.value = ''
+  setStatus('已取消连线')
+}
+
+function connectToPage(pageId) {
+  const sourceId = connectSourceId.value
+  connectSourceId.value = ''
+  if (!sourceId || !pageId) return
+  const exists = elements.value.some((el) => el.id === sourceId)
+  if (!exists) {
+    setStatus('连线源元素已不存在')
+    return
+  }
+  updateElements([{ id: sourceId, link: { type: 'page', pageId } }])
+  const target = pages.value.find((p) => p.id === pageId)
+  setStatus(`已连线到「${target ? target.name || target.id : pageId}」`)
+}
+
 /* ---------------- 视图切换 ---------------- */
 function setView(next) {
   if (next !== 'prototype' && next !== 'document') return
+  if (next === 'document') connectSourceId.value = ''
   view.value = next
   if (next === 'document' && !selectedSectionId.value && sections.value.length) {
     selectedSectionId.value = sections.value[0].id
@@ -531,8 +619,13 @@ async function onUpload(file) {
 
 function deleteSelection() {
   if (!selectedIds.value.length) return false
-  const count = selectedIds.value.length
-  removeElements(selectedIds.value)
+  if (!editableEls.value.length) {
+    setStatus('选中的元素已锁定：先在图层面板解锁')
+    return false
+  }
+  const ids = editableEls.value.map((el) => el.id)
+  const count = ids.length
+  removeElements(ids)
   clearSelection()
   setStatus(`已删除 ${count} 个元素`)
   return true
@@ -557,6 +650,7 @@ function editFirst(id) {
 
 /** 双击：文字 → 交给 contentEditable 原生进入编辑；非文字区域 → 编辑第一处文字 */
 function onElementDblClick(el, event) {
+  if (el && el.locked) return
   if (event && event.target && event.target.closest && event.target.closest('[data-prop]')) return
   if (el.groupId && wholeGroupSelected.value) {
     selectedIds.value = [el.id]
@@ -728,13 +822,22 @@ function replacePageElements(nextElements) {
   })
 }
 
+/** 图层面板：改名 / 隐藏 / 锁定 */
+function updateLayerElement(id, patch) {
+  updateElements([{ id, ...patch }], { key: `layer:${id}` })
+}
+
 /* ---------------- 位置 / 对齐 / 层级 ---------------- */
 /** 方向键微调（整组一起动）；同一段连续移动合并成一步撤销 */
 function nudge(dx, dy) {
   if (!selectedEls.value.length || !page.value) return false
+  if (!editableEls.value.length) {
+    setStatus('选中的元素已锁定：先在图层面板解锁')
+    return false
+  }
   const pw = Number(page.value.width) || 0
   const ph = Number(page.value.height) || 0
-  const patches = selectedEls.value.map((el) => {
+  const patches = editableEls.value.map((el) => {
     const w = Number(el.w) || 0
     const h = Number(el.h) || 0
     const x = Math.round((Number(el.x) || 0) + dx)
@@ -751,12 +854,34 @@ function nudge(dx, dy) {
 
 function alignSelection(mode) {
   if (!selectedEls.value.length || !page.value) return
-  const patches = selectedEls.value
-    .map((el) => alignElement(el, page.value, mode))
+  if (!editableEls.value.length) {
+    setStatus('选中的元素已锁定：先在图层面板解锁')
+    return
+  }
+  // Figma 习惯：多选时对齐到选区包围盒，单选时对齐到页面
+  const box = selectedEls.value.length > 1
+    ? boundsOf(selectedEls.value)
+    : { x: 0, y: 0, w: Number(page.value.width) || 0, h: Number(page.value.height) || 0 }
+  if (!box) return
+  const patches = editableEls.value
+    .map((el) => alignWithin(el, box, mode))
     .filter(Boolean)
     .map((el) => ({ id: el.id, x: el.x, y: el.y }))
   updateElements(patches)
-  setStatus(`已对齐 ${patches.length} 个元素`)
+  setStatus(`已对齐 ${patches.length} 个元素（${selectedEls.value.length > 1 ? '到选区' : '到页面'}）`)
+}
+
+/** 等间距分布：首尾不动，中间元素均匀铺开（Figma 的 Distribute spacing） */
+function distributeSelection(axis) {
+  if (!editableEls.value.length) return
+  if (editableEls.value.length < 3) {
+    setStatus('至少选中 3 个元素才能等距分布')
+    return
+  }
+  const patches = distributePatches(editableEls.value, axis)
+  if (!patches.length) return
+  updateElements(patches)
+  setStatus(`已${axis === 'y' ? '垂直' : '水平'}等距分布 ${editableEls.value.length} 个元素`)
 }
 
 function reorderSelection(direction) {
@@ -1013,9 +1138,14 @@ function perform(action, shiftKey) {
     case ACTIONS.ZOOM_OUT: return zoomBy(-0.1)
     case ACTIONS.ZOOM_FIT: return zoomToFit()
     case ACTIONS.ZOOM_RESET: return zoomReset()
+    case ACTIONS.ZOOM_SELECTION: return zoomToSelection()
     case ACTIONS.ESCAPE:
       if (contextMenu.value) contextMenu.value = null
       if (helpOpen.value) helpOpen.value = false
+      if (connectSourceId.value) {
+        cancelConnect()
+        return true
+      }
       if (view.value === 'document') return false
       if (wholeGroupSelected.value && selectedIds.value.length > 1) {
         selectedIds.value = [selectedIds.value[0]]
@@ -1078,6 +1208,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       :can-ungroup="hasGroupInSelection"
       :view="view"
       :platform="platform"
+      :connect-mode="!!connectSourceId"
       @select-page="selectPage"
       @rename-page="renamePage"
       @remove-page="removePage"
@@ -1167,9 +1298,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         :image-url-of="imageUrlOf"
         @select="selectElement"
         @toggle-select="(id) => selectElement(id, true)"
+        @select-deep="selectDeep"
         @select-prop="(id, key) => { selectElement(id); selectedProp = key }"
         @start-drag="startDrag"
         @start-resize="startResize"
+        @start-resize-box="startSelectionResize"
         @field-commit="commitField"
         @dblclick-element="onElementDblClick"
         @marquee-select="selectMany"
@@ -1192,13 +1325,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </div>
         <div class="side-tabs" role="tablist">
           <button :class="['side-tab', { active: rightTab === 'props' }]" @click="rightTab = 'props'">属性</button>
+          <button :class="['side-tab', { active: rightTab === 'flow' }]" @click="rightTab = 'flow'">流程</button>
           <button :class="['side-tab', { active: rightTab === 'anno' }]" @click="rightTab = 'anno'">
             批注<span class="count">{{ protoAnnotations.length }}</span>
           </button>
         </div>
 
+        <FlowPanel
+          v-if="rightTab === 'flow'"
+          class="side-body"
+          :pages="pages"
+          :current-page-id="page ? page.id : ''"
+          @open="openPage"
+          @select="(pageId, elementId) => { selectPage(pageId); selectElement(elementId, false, true) }"
+        />
+
         <AnnotationPanel
-          v-if="rightTab === 'anno'"
+          v-else-if="rightTab === 'anno'"
           class="side-body"
           scope="prototype"
           :items="protoAnnotations"
@@ -1217,6 +1360,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             :def-of="defOf"
             @select="selectElement"
             @toggle-select="(id) => selectElement(id, true)"
+            @update="updateLayerElement"
           />
           <PropertyPanel
             :element="primaryEl"
@@ -1250,6 +1394,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             @group="groupSelection"
             @ungroup="ungroupSelection"
             @align="alignSelection"
+            @distribute="distributeSelection"
+            @connect-start="startConnect"
             @reorder="reorderSelection"
             @undo="undo"
             @redo="redo"
@@ -1266,6 +1412,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <span class="spinner" />
         <span>正在加载需求规格与组件库…</span>
       </template>
+    </div>
+
+    <div v-if="ready && connectSourceId" class="connect-banner" role="status">
+      <span>连线中：点击顶部目标页面页签完成</span>
+      <button @click="cancelConnect">取消（Esc）</button>
     </div>
 
     <PreviewOverlay

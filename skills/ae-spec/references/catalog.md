@@ -17,7 +17,115 @@
 - 查看真实清单：`node scripts/spec.mjs catalog`（可按 `--date/--name` 附加本期覆盖条目），
   清单直接由模块生成，不维护手写表格。
 - 生成新组件：`node scripts/spec.mjs component --id comp-my-panel --label 我的面板 --date YYYYMMDD --name <需求名>`，
-  写入 `<工作区>/catalog/<id>.js`；编辑器组件库底部「＋ 新建自定义组件」走同一个脚手架。
+  写入 `<工作区>/catalog/<id>.js`；脚手架自带主题适配、可编辑文字与语义控件骨架，
+  编辑器组件库底部「＋ 新建自定义组件」走同一个脚手架。
+
+## 什么时候必须自定义组件
+
+先查目录，再决定；**不要用不相干的组件硬凑业务界面**，也不要只写一段文字规则代替可交互界面。
+
+| 情况 | 做法 |
+|---|---|
+| 已有条目能表达该业务对象与交互 | 直接拖入，只改 `props` |
+| 差异只是数据 / 文案 / 列数 | 改 `defaultProps` 或属性面板里的 JSON |
+| 需要把多个条目拼成一个业务对象 | 用同一 `groupId` 组合，或做成一个自定义条目 |
+| 现有条目无法表达业务名词、状态或操作 | **必须按下面的规范自定义组件，并在原型里实际使用** |
+| 只是配色 / 圆角等外观差异 | 优先用 `textStyles` / `config` / 页面底色，不新建条目 |
+
+判断标准：需求里的**名词**（业务对象）和**动词**（可做的操作）是否都能在画布上找到对应物。
+例如「审批流卡片」要有当前节点、审批人、通过 / 驳回按钮；目录里没有这样的组合时，就自定义一个，
+而不是拿一张通用卡片加几行文字。
+
+## 自定义组件规范
+
+自定义组件是本期工作区的目录条目，和内置条目走完全相同的加载、渲染、检查与导出链路。
+
+### 文件与命名
+
+- 位置：`<工作区>/catalog/<id>.js`；一个文件可 `export default` 一个定义或一个定义数组。
+- `id` 小写 kebab-case、全局唯一；业务组件用 `comp-` 前缀，整页骨架用 `screen-` 前缀。
+- 文件名与 id 同源（`comp-approval-card.js` → `comp-approval-card`），便于查找。
+- 以 `_` 或 `.` 开头的文件不是条目，可放本期公共辅助。
+
+### 模块骨架
+
+```js
+// <工作区>/catalog/comp-approval-card.js
+export default {
+  id: 'comp-approval-card',
+  kind: 'component',
+  group: '本期自定义',
+  name: '审批流卡片',
+  size: { w: 360, h: 200 },
+  defaultProps: {
+    title: '采购申请 #2024-018',
+    status: 'pending',
+    approver: '王小明',
+    actions: ['驳回', '通过'],
+  },
+  propSchema: [
+    { key: 'title', label: '标题', type: 'text' },
+    { key: 'status', label: '状态', type: 'select', options: ['pending', 'approved', 'rejected'] },
+    { key: 'approver', label: '审批人', type: 'text' },
+    { key: 'actions', label: '操作按钮 JSON', type: 'json', group: '数据' },
+  ],
+  render(props, ctx) {
+    // 返回 HTML 或 SVG 字符串；必须防御 null / 类型错误的 props
+  },
+}
+```
+
+### 渲染契约（硬性）
+
+1. **纯函数**：`render(props, ctx)` 只根据入参返回字符串；不读文件、不发请求、不依赖全局状态。
+2. **占满元素框**：最外层 `width:100%;height:100%;box-sizing:border-box`，内部自己滚动 / 裁切。
+3. **防御式**：`props` 可能是 `{}`、数组项可能是 `null`、字段可能是错类型；全部先归一化再使用。
+4. **转义一切用户文本**：HTML 里用 `esc()`；不要拼接未转义的 props。
+5. **跟随底色**：用 `ctx.theme`（`light` / `dark`）选择前景 / 面板 / 边框色，深底页上不能出现白底黑字硬块。
+6. **尺寸自适应**：按 `ctx.width` / `ctx.height` 布局，不假设固定像素；图表类必须按宽高计算坐标。
+7. **可编辑文字**：需要就地改写的文字用 `field('<点路径>', value)` 包一层，键与 `propSchema` 对齐。
+8. **可交互子部件**：菜单项、按钮、页签、分页、折叠头等用 `ctrl(kind, label, options)` 标记；
+   带跳转的用 `page` / `link`，本地切换用 `act: 'toggle'`。每个 `data-ctrl` 必须有 `data-label`。
+9. **不写外部资源**：图片由元素 `src`（`assets/`）承载；组件内不得引 CDN、字体或远程图片。
+
+### propSchema 与 defaultProps
+
+- `propSchema` 的每个 `key`（含点路径）都必须能在 `defaultProps` 里取到值，否则属性面板一上手就是空的。
+- 类型只用 `text / number / color / select / boolean / json`；`select` 必须给 `options`。
+- 业务枚举放 `select`，结构化数据（列表、配置）放 `json`，并在 `defaultProps` 里给一份可直接渲染的样例。
+- 属性名用业务语言（`approver` 而不是 `text2`），面板就是需求的一部分。
+
+### interactive（可选）
+
+需要「导出原型工程」时输出真实原生控件（输入框、下拉、按钮）的条目，再提供：
+
+```js
+interactive(props, ctx) {
+  return '<input …>'
+}
+```
+
+- 画布与 `spec.html` 始终用 `render()`；只有 `prototype-html` 工程优先用 `interactive()`。
+- 原生控件同样要转义、跟随主题、防御畸形 props。
+
+### 质量清单
+
+- [ ] `npm run check` 通过：可渲染、非空、不越界、无悬空跳转。
+- [ ] 深浅两种底色都试过；页面底色切换后没有不可读的文字。
+- [ ] `props` 传 `{}` / `null` / 错误类型时不崩溃。
+- [ ] 所有文字转义、所有可点处有 `data-ctrl` 与 `data-label`。
+- [ ] `propSchema` 与 `defaultProps` 一一对应，面板改动能实时重绘。
+- [ ] 已在原型里实际使用（不是只生成文件），导出页与原型工程都能看到。
+
+### 生成与验证
+
+```bash
+node scripts/spec.mjs component --id comp-approval-card --label 审批流卡片 --date 20251128 --name system-mgmt-v1
+cd ae/spec/20251128/system-mgmt-v1/.editor && npm run check
+```
+
+生成后刷新编辑器（或点组件库刷新）即可在「本期自定义」分组拖入；同名 id 会覆盖内置条目，
+适合在保留业务语义的前提下替换内置外观。
 
 ## 模块契约
 
@@ -51,6 +159,8 @@ export default {
 - `defaultProps`：元素初始属性，会被深拷贝到 `element.props`。
 - `propSchema`：属性面板 schema，见下。
 - `render(props, ctx)`：纯函数，返回字符串。**不得发起网络请求**（导出物必须离线可用）。
+- `interactive(props, ctx)`：可选。导出「多页面 HTML 原型工程」时优先用它渲染，用来把视觉 mock 换成真实原生控件
+  （`input` / `select` / `textarea` / `button` 等）。不提供时沿用 `render()`；画布与 `spec.html` 只用 `render()`。
   - `ctx.width` / `ctx.height`：元素当前尺寸（px），图表据此布局。
   - `ctx.theme`：所在页面底色主题，`'light'` 或 `'dark'`。
   - `ctx.bg`：页面实际底色（CSS 颜色或渐变），需要更细的配色时可探测。
@@ -137,6 +247,7 @@ export default {
 
 `lib/build.mjs` 解析内置 + 本期目录，对规格中用到的 `catalogId` 调用其 `render` **在构建期**预渲染，
 把结果内联进 `dist/spec.html`。导出物不包含任何目录脚本、不发起外部请求，可直接离线打开。
+`prototype` 命令导出开发工程时同理，只是对提供 `interactive()` 的条目改用真实控件渲染。
 
 编辑项目里，画布直接渲染 `render()` 返回的真实 HTML / SVG；返回 HTML 的条目同样是真实 DOM，
 其 `data-prop` 文字可双击就地编辑。静态导出按同一份 `render()` 结果预渲染，二者一致。

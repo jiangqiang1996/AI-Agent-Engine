@@ -25,6 +25,7 @@ const props = defineProps({
   canUngroup: { type: Boolean, default: false },
   view: { type: String, default: 'prototype' },
   platform: { type: String, default: '' },
+  connectMode: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -76,10 +77,10 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
       <template v-if="isPrototype">
         <span class="sep" />
         <div class="pages" title="页面页签（可横向滚动）">
-          <span v-for="p in pages" :key="p.id" :class="['page-tab', { active: p.id === page?.id }]">
+          <span v-for="p in pages" :key="p.id" :class="['page-tab', { active: p.id === page?.id, 'connect-target': connectMode }]">
             <button
               class="page-name"
-              title="单击切换，双击重命名"
+              :title="connectMode ? '点击把它设为跳转目标' : '单击切换，双击重命名'"
               @click="emit('select-page', p.id)"
               @dblclick="emit('rename-page', p.id)"
             >

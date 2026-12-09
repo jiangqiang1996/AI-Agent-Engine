@@ -116,7 +116,18 @@ export function renderInline(text, resolveImage = (src) => src) {
  *       stateDiagram-v2、pie。其它图类型保留源码并给出说明，不静默吞掉。
  * ------------------------------------------------------------------ */
 
-let mermaidSeq = 0
+/**
+ * 由图表源码派生稳定的 marker id：
+ * 同一张图永远得到同一个 id（构建可复现），不同图不会互相覆盖（同页多图不撞 id）。
+ */
+function markerFor(source) {
+  let hash = 0
+  const text = String(source == null ? '' : source)
+  for (let index = 0; index < text.length; index += 1) {
+    hash = ((hash << 5) - hash + text.charCodeAt(index)) | 0
+  }
+  return 'mmd-arrow-' + (hash >>> 0).toString(36)
+}
 
 function textWidth(text) {
   let width = 0
@@ -275,7 +286,7 @@ function flowNodeSvg(node) {
 }
 
 function renderFlowchart(source) {
-  return renderFlowchartGraph(parseFlowchart(source))
+  return renderFlowchartGraph(parseFlowchart(source), markerFor(source))
 }
 
 function renderSequenceDiagram(source) {
@@ -340,7 +351,7 @@ function renderSequenceDiagram(source) {
     y += 46
   }
   const height = Math.max(y + 10, top + boxH + 40)
-  const marker = 'mmd-arrow-' + (++mermaidSeq)
+  const marker = markerFor(source)
   const lifelines = actorSvg.replace(/__BOTTOM__/g, String(height - 8))
   return '<svg class="mermaid-svg" viewBox="0 0 ' + width + ' ' + Math.round(height) + '" role="img" aria-label="Mermaid 时序图">'
     + '<defs><marker id="' + marker + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>'
@@ -365,13 +376,12 @@ function renderStateDiagram(source) {
     edges.push({ from, to, label: cleanLabel(match[3] || ''), dashed: false, plain: false })
   }
   if (!nodes.size) return ''
-  return renderFlowchartGraph({ direction: 'LR', nodes: [...nodes.values()], edges })
+  return renderFlowchartGraph({ direction: 'LR', nodes: [...nodes.values()], edges }, markerFor(source))
 }
 
-function renderFlowchartGraph(graph) {
+function renderFlowchartGraph(graph, marker) {
   if (!graph.nodes.length) return ''
   const size = layoutFlowchart(graph)
-  const marker = 'mmd-arrow-' + (++mermaidSeq)
   const edges = graph.edges.map((edge) => {
     const from = graph.nodes.find((node) => node.id === edge.from)
     const to = graph.nodes.find((node) => node.id === edge.to)
