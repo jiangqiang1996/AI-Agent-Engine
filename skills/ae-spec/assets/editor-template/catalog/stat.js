@@ -44,7 +44,24 @@ export default {
     columns: 4,
   },
   propSchema: [
-    { key: 'items', label: '指标 JSON', type: 'json' },
+    {
+      key: 'items',
+      label: '指标',
+      type: 'list',
+      addLabel: '＋ 添加指标',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'label', label: '名称', type: 'text' },
+          { key: 'value', label: '数值', type: 'text' },
+          { key: 'unit', label: '单位', type: 'text' },
+          { key: 'delta', label: '变化', type: 'text' },
+          { key: 'trend', label: '趋势', type: 'select', options: ['up', 'down', 'flat'] },
+          { key: 'tone', label: '色调', type: 'select', options: ['blue', 'green', 'orange', 'red', 'purple', 'cyan'] },
+          { key: 'spark', label: '迷你趋势', type: 'list', item: { type: 'number' } },
+        ],
+      },
+    },
     { key: 'columns', label: '列数', type: 'number' },
   ],
   render(props, ctx) {

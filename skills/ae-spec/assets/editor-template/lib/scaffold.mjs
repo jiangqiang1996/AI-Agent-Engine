@@ -11,6 +11,8 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { ensureEsmPackage, isWindowsReservedName } from './paths.mjs'
+
 /** 组件 id 规则：小写 kebab-case，与目录命名一致 */
 export const COMPONENT_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
@@ -86,7 +88,12 @@ export function componentSource(input = {}) {
     '  propSchema: [',
     "    { key: 'title', label: '标题', type: 'text' },",
     "    { key: 'subtitle', label: '说明', type: 'text' },",
-    "    { key: 'items', label: '操作项 JSON', type: 'json', group: '数据' },",
+    "    { key: 'items', label: '操作项', type: 'list', addLabel: '＋ 添加操作项', item: {",
+    "      type: 'object',",
+    "      fields: [",
+    "        { key: 'label', label: '文字', type: 'text' },",
+    '      ],',
+    '    } },',
     "    { key: 'tone', label: '色调', type: 'select', options: ['primary', 'neutral'] },",
     '  ],',
     '  render(props, ctx) {',
@@ -126,12 +133,29 @@ export function scaffoldComponent(input = {}) {
   if (!COMPONENT_ID_RE.test(id)) {
     throw new Error(`组件 id 必须是小写 kebab-case（如 comp-my-panel），收到：${id || '(空)'}`)
   }
+  if (id.length > 64) {
+    throw new Error(`组件 id 不能超过 64 字符：${id}`)
+  }
+  if (isWindowsReservedName(id)) {
+    throw new Error(`组件 id 不能是 Windows 保留设备名：${id}`)
+  }
+  const kind = input.kind == null ? 'component' : input.kind
+  if (kind !== 'chart' && kind !== 'component') {
+    throw new Error(`组件 kind 必须是 chart 或 component，收到：${kind}`)
+  }
+  for (const [field, value] of [['width', input.width], ['height', input.height]]) {
+    if (value == null) continue
+    const number = Number(value)
+    if (!Number.isFinite(number) || number <= 0) throw new Error(`${field} 必须是正数，收到：${value}`)
+  }
   const file = join(dir, `${id}.js`)
   if (existsSync(file) && !input.force) {
     throw new Error(`组件已存在：${file}（确认覆盖请加 --force）`)
   }
   mkdirSync(dir, { recursive: true })
-  const source = componentSource({ ...input, id })
+  // 手写 / 旧工作区可能还没有 ESM 标记：生成组件时补齐，保证 Node 与浏览器解析一致
+  ensureEsmPackage(dir)
+  const source = componentSource({ ...input, id, kind })
   writeFileSync(file, source, 'utf8')
   return { file, source, id, name: String(input.name || id).trim() || id }
 }

@@ -12,12 +12,13 @@
  * 构建检查未通过时不生成压缩包。
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
 import { runBuild } from './build.mjs'
 import { sectionDocFile, toManifest } from './docs.mjs'
-import { isInside, workspaceDirs } from './paths.mjs'
+import { isImageFile } from './model.mjs'
+import { artifactName, isInside, isInsideReal, workspaceDirs } from './paths.mjs'
 import { createZip } from './zip.mjs'
 
 /** 递归收集目录下的文件（相对 root 的正斜杠路径） */
@@ -95,7 +96,10 @@ export async function runExport(opts = {}) {
 
   const build = await runBuild({ ...opts, workspace })
   if (!build.ok) {
-    throw new Error('检查未通过，未生成交付包。先修复渲染问题、缺失素材与阻断项后重试。')
+    const error = new Error('检查未通过，未生成交付包。先修复渲染问题、缺失素材与阻断项后重试。')
+    // 命令行拿到完整检查报告，而不是只剩一句结论
+    error.checkResult = build
+    throw error
   }
 
   const entries = []
@@ -107,10 +111,20 @@ export async function runExport(opts = {}) {
   for (const section of manifest.sections || []) {
     const rel = sectionDocFile(section)
     const full = resolve(workspace.dir, rel)
-    if (!isInside(workspace.docsDir, full) || !existsSync(full)) continue
+    if (!isInside(workspace.docsDir, full) || !isInsideReal(workspace.dir, full) || !isInsideReal(workspace.docsDir, full) || !existsSync(full)) {
+      throw new Error(`交付包缺少文档文件：${rel}`)
+    }
     push(rel, readFileSync(full))
   }
+  // assets/ 与 catalog/ 本身可能是指向工作区外的链接：整目录复制前先确认真实位置
+  for (const dir of [workspace.assetsDir, workspace.catalogDir]) {
+    if (existsSync(dir) && !isInsideReal(workspace.dir, dir)) {
+      throw new Error(`素材 / 目录路径指向工作区外：${dir}`)
+    }
+  }
   for (const rel of walkFiles(workspace.assetsDir)) {
+    // assets/ 是图片素材目录：只交付受支持的图片，别把误放进去的任意文件打进包
+    if (!isImageFile(rel)) continue
     push(`assets/${rel}`, readFileSync(join(workspace.assetsDir, rel)))
   }
   for (const rel of walkFiles(workspace.catalogDir)) {
@@ -129,14 +143,19 @@ export async function runExport(opts = {}) {
   }))
 
   const zip = createZip(entries)
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-  const safeSlugName = String(meta.title || workspace.name)
-    .replace(/[\\/:*?"<>|\s]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || workspace.name
-  const outPath = join(workspace.distDir, `${safeSlugName}-${stamp}.zip`)
+  // 与工作区日期层使用同一个日期戳：同一份规格无论哪天导出，文件名都稳定
+  const safeSlugName = artifactName(meta.title || workspace.name, workspace.name)
+  const outPath = join(workspace.distDir, `${safeSlugName}-${workspace.date}.zip`)
   mkdirSync(dirname(outPath), { recursive: true })
-  writeFileSync(outPath, zip)
+  // 先写临时文件再改名：中途失败不会留下半个 zip
+  const tmpPath = `${outPath}.tmp-${process.pid}`
+  try {
+    writeFileSync(tmpPath, zip)
+    renameSync(tmpPath, outPath)
+  } catch (error) {
+    rmSync(tmpPath, { force: true })
+    throw error
+  }
 
   return {
     workspace,

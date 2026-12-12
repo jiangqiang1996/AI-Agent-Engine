@@ -34,6 +34,8 @@ const ctx = computed(() => ({
   height: Number(props.el.h) || 60,
   theme: pageTheme(props.page),
   bg: pageBackground(props.page),
+  // 组件用它生成页面内唯一的控件名（单选组 / 表单），画布与导出必须一致
+  elementId: props.el.id,
 }))
 
 const html = computed(() => elementHtml(props.el, props.def, ctx.value, props.imageUrl))
@@ -66,7 +68,8 @@ const linkValue = computed(() => {
   return link.type === 'page' ? `page:${link.pageId}` : link.type
 })
 
-const hotspots = computed(() => (Array.isArray(props.el.hotspots) ? props.el.hotspots : []))
+const hotspots = computed(() => (Array.isArray(props.el.hotspots) ? props.el.hotspots : [])
+  .filter((hotspot) => hotspot && typeof hotspot === 'object' && !Array.isArray(hotspot)))
 
 /** 8 个缩放手柄；只在「单选单个元素」时出现 */
 const HANDLES = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se']
@@ -78,7 +81,7 @@ function attachEditable() {
   for (const span of root.querySelectorAll('[data-prop]')) {
     if (span.dataset.aeEditable === '1') continue
     span.dataset.aeEditable = '1'
-    span.contentEditable = 'true'
+    span.contentEditable = props.locked ? 'false' : 'true'
     span.spellcheck = false
 
     // 进入编辑时记下原文，用于 Esc 撤销与失焦比对
@@ -86,6 +89,10 @@ function attachEditable() {
 
     span.addEventListener('pointerdown', (event) => {
       event.stopPropagation()
+      if (props.locked) {
+        emit('select', props.el.id)
+        return
+      }
       emit('select-prop', props.el.id, span.getAttribute('data-prop'))
     })
     span.addEventListener('focus', () => {
@@ -102,6 +109,7 @@ function attachEditable() {
       }
     })
     span.addEventListener('blur', () => {
+      if (props.locked) return
       // 不依赖 focus 是否触发过：直接和原文比对，改了才提交
       const key = span.getAttribute('data-prop')
       const value = span.textContent
@@ -115,6 +123,12 @@ function attachEditable() {
 
 onMounted(attachEditable)
 watch(html, () => nextTick(attachEditable))
+// 锁定开关不改变渲染结果，但必须立刻收回就地编辑能力
+watch(() => props.locked, (locked) => {
+  const root = innerRef.value
+  if (!root) return
+  for (const span of root.querySelectorAll('[data-prop]')) span.contentEditable = locked ? 'false' : 'true'
+})
 
 function onPointerDown(event) {
   if (props.locked) {
@@ -130,8 +144,12 @@ function onPointerDown(event) {
     emit('start-drag', event, props.el, 'move')
     return
   }
-  if (event.shiftKey) emit('toggle-select', props.el.id)
-  else emit('select', props.el.id)
+  if (event.shiftKey) {
+    // 加选 / 减选只改选择，不顺手拖动（刚被取消选中的元素更不该动）
+    emit('toggle-select', props.el.id)
+    return
+  }
+  emit('select', props.el.id)
   emit('start-drag', event, props.el, 'move')
 }
 

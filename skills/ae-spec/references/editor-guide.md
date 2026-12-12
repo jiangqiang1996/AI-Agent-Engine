@@ -19,22 +19,23 @@ npm run dev       # http://127.0.0.1:5173
 | `npm run dev` | 启动 Vite 编辑服务并打开浏览器 |
 | `npm run check` | 只读检查：渲染自检 + 一致性 + 素材；不写任何文件 |
 | `npm run build` | 检查通过后生成 `<工作区>/dist/spec.html` + `spec.json`；失败不写产物 |
+| `npm run prototype` | 检查通过后生成 `<工作区>/dist/prototype-html/` 多页面原型工程；失败不写产物 |
 
 新需求继承上一需求：再次运行 `spec.mjs editor --date <新日期> --name <新需求名>` 时，若新工作区还没有编辑器，
 默认复制最近一个需求工作区的 `.editor/`（保留上一期的二次开发成果），再在新副本里继续改；旧需求不受影响。
 `--from <date>/<需求名>` 可指定继承来源，`--force` 丢弃当前副本重新播种。
-复制会跳过 `node_modules/`、`dist/`、`.vite/`，到新目录重新 `npm install` 即可。
+复制会跳过 `node_modules/`、`dist/`、`.vite/`、`.git/`，到新目录重新 `npm install` 即可。
 
 ## 编辑器目录结构
 
 | 路径 | 作用 |
 |---|---|
-| `package.json` | 依赖 Vue 3 / Vite / Vue 插件；含 dev / build / check 三个脚本 |
+| `package.json` | 依赖 Vue 3 / Vite / Vue 插件；含 dev / build / check / prototype 四个脚本 |
 | `vite.config.js` | Vue 插件 + 本地 API 中间件 |
-| `lib/` | 零依赖运行库：`model` 模型与目录、`docs` 文档存储、`paths` 工作区、`check` / `build` / `bundle` / `prototype-project`、`static` 导出页、`scaffold` 组件脚手架、`zip` 打包、`editor` 安装 |
+| `lib/` | 零依赖运行库：`model` 模型与目录、`docs` 文档存储、`paths` 工作区、`locate` 模板定位、`check` / `build` / `bundle` / `prototype-project`、`static` 导出页、`report` CLI 报告、`scaffold` 组件脚手架、`zip` 打包、`editor` 安装 |
 | `catalog/` | 内置组件 / 图表模块（随编辑器分发） |
 | `src/` | Vue 应用与纯逻辑模块（下表） |
-| `tools/` | `context.mjs`（工作区定位）、`build.mjs` / `check.mjs`（CLI 转发） |
+| `tools/` | `context.mjs`（工作区定位）、`build.mjs` / `check.mjs` / `prototype.mjs`（CLI 转发） |
 
 > 编辑器没有额外配置文件：工作区就是 `.editor/` 的父目录，`date` / `name` 全部从路径推导。
 
@@ -51,6 +52,7 @@ npm run dev       # http://127.0.0.1:5173
 | `src/components/PropertyPanel.vue` | 属性：快捷操作、文字样式、交互与连线、热区、几何、对齐、分布、层叠、组合 |
 | `src/components/LayerList.vue` | 图层列表：按层叠顺序列出当前页元素，双击改名、隐藏、锁定 |
 | `src/components/ContextMenu.vue` / `ShortcutHelp.vue` | 右键菜单 / 快捷键帮助（与工具栏共用动作表） |
+| `src/components/PropField.vue` | `propSchema` 的递归字段编辑器（标量控件 + list / object / tree 结构化表单 + JSON 兜底） |
 | `src/components/PreviewOverlay.vue` | 导出预览浮层：iframe 展示与交付页同源的只读页，可交互、可刷新 |
 | `src/composables/useSpec.js` | 规格状态、撤销历史与实时保存 |
 | `src/composables/useCanvasInteraction.js` | 多选/组合整体拖动、8 向手柄缩放、吸附参考线、适应窗口 |
@@ -59,6 +61,8 @@ npm run dev       # http://127.0.0.1:5173
 | `src/prototype-runtime.js` | 导出页运行时（跳转 / 弹层 / 视图切换 / 批注过滤 / 全屏），构建期内联 |
 | `src/markdown.js` | Markdown + Mermaid 渲染器（编辑预览与静态导出共用） |
 | `src/render.js` | 目录部件 → DOM 片段、文字样式覆盖（与静态导出同一契约） |
+| `src/interaction.js` | 控件接线：`data-ctrl` 按显式目标 / 热区 / 页面名 / 本地动作补齐语义，构建期与检查共用 |
+| `src/catalog.js` | 目录元数据加载、浏览器端模块 import 与素材地址解析 |
 | `src/document.js` / `src/constants.js` / `src/model.js` | 文档模板与字数、页面预设、点路径与下载 |
 | `src/history.js` / `selection.js` / `grouping.js` / `clipboard.js` / `geometry.js` / `snapping.js` / `shortcuts.js` / `catalog-layout.js` / `annotations.js` / `export-image.js` | 撤销、选择、组合、剪贴板与排列、几何、吸附、快捷键、组件库分组、批注清理、设计图 |
 | `src/styles.css` | 编辑器界面样式 |
@@ -70,7 +74,7 @@ npm run dev       # http://127.0.0.1:5173
 
 | 路由 | 作用 |
 |---|---|
-| `GET /api/load` | 读取 `spec.json` 目录 + `docs/*.md` 正文，合成可编辑规格（不存在时返回空骨架） |
+| `GET /api/load` | 读取 `spec.json` 目录 + `docs/*.md` 正文，合成可编辑规格（不存在时返回空骨架；JSON 损坏时报错，不回退覆盖） |
 | `POST /api/save` | 接收规格 JSON，按章拆分写入 `docs/*.md` 并原子写 `spec.json` |
 | `GET /api/catalog` | 内置 + 本期目录条目元数据（含模块 URL） |
 | `GET /catalog/<layer>/<file>` | 目录模块源码，供浏览器动态 `import()` |
@@ -78,6 +82,7 @@ npm run dev       # http://127.0.0.1:5173
 | `GET /api/asset/<name>` | 回传工作区 `assets/` 下的图片 |
 | `POST /api/component` | 在 `<工作区>/catalog/` 生成自定义组件模块 |
 | `GET /api/export-bundle` | 构建并直接返回交付压缩包 |
+| `GET /api/export-prototype` | 检查通过后写入 `dist/prototype-html/` 并返回原型工程压缩包 |
 | `POST /api/preview` | 用请求体里的规格渲染只读页并返回 HTML（图片内联，不写任何产物） |
 
 > 构建与渲染自检走 CLI（`npm run check` / `npm run build`），编辑器不提供「验收」按钮，避免同一能力两个入口。
@@ -96,6 +101,8 @@ npm run dev       # http://127.0.0.1:5173
 - **呈现**：下拉选择当前页的呈现方式——整页 / 居中弹窗 / 右侧抽屉 / 左侧抽屉。
 - **底色**：下拉选预设（白色 / 深色 / 科技蓝 / 藏青 / 石板灰 / 护眼绿 / 透明），旁边取色器可设任意颜色；
   页面底色决定所有组件配色。
+- **分辨率**：预设下拉（桌面 / 大屏 / 平板 / 手机 / 安卓）或直接填写宽 × 高，自定义尺寸立即生效。
+  新增页面沿用当前页的分辨率与底色。
 
 ### 组件库（左侧）
 
@@ -181,7 +188,9 @@ npm run dev       # http://127.0.0.1:5173
 ### 属性面板（右侧）
 
 - 顶部是**图层列表**：按层叠顺序（顶层在前）列出当前页元素，被遮住的元素也能从列表里点选。
-- 按 `propSchema` 生成 `text / number / color / select / boolean / json` 控件，键支持点路径。
+- 按 `propSchema` 生成 `text / number / color / select / boolean / json / list / object / tree / page` 控件，键支持点路径。
+- `list / object / tree` 是结构化表单：列表可增删、上下移，树节点可加子级；菜单、页签、表格列、步骤等固定形状的数据逐项编辑，不再手写 JSON。
+- `json` 只用于自由结构兜底（图表数据、表格行等），编辑中不写回、失焦提交，非法 JSON 标红。
 - 图表在「数据 JSON」里改数据、「色板 JSON」改配色，画布即时重绘。
 - 「交互」设置点击行为：无 / 跳转到某页 / 返回上一页 / 关闭弹层；对应 `element.link`。
   - 「⇢ 连线」进入连线模式：点顶部任意**页面页签**即把该元素连到目标页，`Esc` 取消；
@@ -189,7 +198,7 @@ npm run dev       # http://127.0.0.1:5173
 - 「按钮 / 热区交互」可逐个增删热区，带 `items` 的组件可一键生成每项热区。
 - 「文字」区可改内容、字号、颜色、字重，「恢复默认」清除覆盖。
 - 「对齐」：多选时对齐到**选区包围盒**，单选时对齐到页面；「等距分布」在选中 3 个以上元素时可用。
-- 「层叠顺序」「组合」在多选时同样可用。
+- 「层叠顺序」作用于主选元素；「组合」在多选时同样可用。
 
 ### 流程面板（右侧「流程」页签）
 
@@ -236,7 +245,7 @@ npm run dev       # http://127.0.0.1:5173
   与工具栏「导出交付包」走同一条打包链路。
 - **原型内按名跳转**：没有配置显式交互的文字，只要整段文字与某个页面名完全一致（忽略空白与大小写），
   点击就会跳到对应页面——左侧菜单「用户管理」可直达「用户管理」页。
-  点击优先级：组件自身声明的跳转（如后台外壳菜单项的 `page`）> 热区 > 按名匹配。
+  点击优先级：组件自身声明的跳转（如后台外壳菜单项的 `page`）> 热区 > 元素自身 link > 控件本地切换 > 按名匹配。
   热区若随字号 / 行高错位盖到了别的行上，以它下面真正压着的语义目标为准；
   若整段热区落在文字之间的空隙里，则按点击处真正压着的文字找回同名标签的热区；普通热区照常生效。
 - **组件内控件全部可点**：菜单项、按钮、页签、分页、树节点、折叠头、下拉选项等由目录用 `data-ctrl` 标记，

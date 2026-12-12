@@ -18,7 +18,7 @@
  *   node scripts/spec.mjs build     --date YYYYMMDD --name <需求名>
  *   node scripts/spec.mjs prototype --date YYYYMMDD --name <需求名>
  *   node scripts/spec.mjs bundle    --date YYYYMMDD --name <需求名>
- *   node scripts/spec.mjs component --id <组件id> --label <显示名> --date YYYYMMDD --name <需求名>
+ *   node scripts/spec.mjs component --id <组件id> --label <显示名> --date YYYYMMDD --name <需求名> [--group <分组>] [--kind chart|component] [--width N] [--height N] [--force]
  *   node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]
  */
 
@@ -55,7 +55,7 @@ const USAGE = [
   '  build     --date YYYYMMDD --name <需求名>             产出 dist/spec.html + spec.json',
   '  prototype --date YYYYMMDD --name <需求名>             产出 dist/prototype-html/ 多页面原型工程',
   '  bundle    --date YYYYMMDD --name <需求名>             构建并打包交付 zip',
-  '  component --id <id> --label <显示名> --date YYYYMMDD --name <需求名>',
+  '  component --id <id> --label <显示名> --date YYYYMMDD --name <需求名> [--group <分组>] [--kind chart|component] [--width N] [--height N] [--force]',
   '  catalog   [--date YYYYMMDD --name <需求名>]           打印目录清单',
 ].join('\n')
 
@@ -100,6 +100,10 @@ function parseArgs(argv) {
   if (['editor', 'check', 'build', 'prototype', 'bundle', 'component'].includes(command)) {
     if (!options.date) throw new Error('需要 --date YYYYMMDD')
     if (!options.name) throw new Error('需要 --name <需求名>')
+  }
+  // catalog 可以不带工作区（只列内置层），但不能只给一半
+  if (command === 'catalog' && Boolean(options.date) !== Boolean(options.name)) {
+    throw new Error('catalog 的 --date 与 --name 需要同时提供')
   }
   return options
 }
@@ -176,8 +180,8 @@ async function main() {
         name: options.label || options.id,
         group: options.group,
         kind: options.kind,
-        width: Number(options.width) || undefined,
-        height: Number(options.height) || undefined,
+        width: options.width == null ? undefined : Number(options.width),
+        height: options.height == null ? undefined : Number(options.height),
         force: Boolean(options.force),
       })
       process.stdout.write('自定义组件已生成\n')
@@ -227,6 +231,7 @@ async function main() {
 
     if (options.command === 'bundle') {
       const result = await runExport({ workspace })
+      for (const warning of result.build?.warnings || []) process.stderr.write(`提示：${warning}\n`)
       process.stdout.write('交付压缩包导出完成\n')
       process.stdout.write(`  工作区     ${result.workspace.dir}\n`)
       process.stdout.write(`  压缩包     ${result.outPath}\n`)
@@ -236,6 +241,7 @@ async function main() {
       return
     }
   } catch (error) {
+    if (error.checkResult) process.stdout.write(`${formatCheckReport(error.checkResult)}\n`)
     process.stderr.write(`${options.command} 失败：${error.message}\n`)
     process.exitCode = 1
   }

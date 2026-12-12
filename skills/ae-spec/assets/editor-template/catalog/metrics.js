@@ -28,8 +28,17 @@ export default {
   propSchema: [
   {
     "key": "items",
-    "label": "指标 JSON",
-    "type": "json"
+    "label": "指标",
+    "type": "list",
+    "addLabel": "＋ 添加指标",
+    "item": {
+      "type": "object",
+      "fields": [
+        { "key": "label", "label": "名称", "type": "text" },
+        { "key": "value", "label": "数值", "type": "text" },
+        { "key": "unit", "label": "单位", "type": "text" }
+      ]
+    }
   }
 ],
   render: function (props, ctx) {

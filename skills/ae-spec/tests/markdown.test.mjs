@@ -222,15 +222,39 @@ test('Markdown：链接只放行 http(s) / mailto / #，危险协议只留文字
   assert.ok(html.includes('file'))
 })
 
-test('Markdown：图片只放行 http(s) / data:image / 工作区相对路径', () => {
+test('Markdown：图片只放行 data:image 与工作区 assets/ 相对路径', () => {
   const html = renderMarkdown('![rel](assets/a.png) ![dot](./b.png) ![data](data:image/png;base64,AA) ![http](https://x/y.png) ![abs](C:/x.png) ![up](../x.png) ![root](/etc/passwd)')
   assert.ok(html.includes('src="assets/a.png"'))
-  assert.ok(html.includes('src="./b.png"'))
+  assert.ok(!html.includes('src="./b.png"'), '工作区 assets/ 之外的文件不渲染')
   assert.ok(html.includes('src="data:image/png;base64,AA"'))
-  assert.ok(html.includes('src="https://x/y.png"'))
+  assert.ok(!html.includes('https://x/y.png'), '外链图片会让导出物依赖网络，不渲染')
   assert.ok(!html.includes('C:/x.png'))
   assert.ok(!html.includes('../x.png'))
   assert.ok(!html.includes('/etc/passwd'))
+  for (const label of ['dot', 'http', 'abs', 'up', 'root']) assert.ok(html.includes(label), `被拒绝的图片保留说明文字 ${label}`)
+})
+
+test('Markdown：代码块与行内代码里的图片语法不参与收集 / 替换', () => {
+  const markdown = [
+    '```',
+    '![code](assets/code.png)',
+    '```',
+    '',
+    '`![inline](assets/inline.png)`',
+    '',
+    '![real](assets/real.png)',
+  ].join('\n')
+  assert.deepEqual(collectMarkdownImages(markdown), ['assets/real.png'])
+  const mapped = mapMarkdownImages(markdown, (src) => `data:image/png;base64,${src}`)
+  assert.ok(mapped.includes('![code](assets/code.png)'), '代码块原样保留')
+  assert.ok(mapped.includes('`![inline](assets/inline.png)`'), '行内代码原样保留')
+  assert.ok(mapped.includes('![real](data:image/png;base64,assets/real.png)'))
+})
+test('Markdown：中文 / 空格 / 括号的图片路径在渲染、收集与替换三处一致', () => {
+  const markdown = '![图](assets/界面 截图(1).png)'
+  assert.ok(renderMarkdown(markdown).includes('src="assets/界面 截图(1).png"'))
+  assert.deepEqual(collectMarkdownImages(markdown), ['assets/界面 截图(1).png'])
+  assert.equal(mapMarkdownImages(markdown, () => 'data:image/png;base64,AA'), '![图](data:image/png;base64,AA)')
 })
 
 test('Markdown：resolveImage 可替换图片地址（导出内联同一入口）', () => {
@@ -238,6 +262,9 @@ test('Markdown：resolveImage 可替换图片地址（导出内联同一入口�
     resolveImage: (src) => `data:image/png;base64,${src}`,
   })
   assert.ok(html.includes('src="data:image/png;base64,assets/x.png"'))
+  // 返回空串 = 不渲染该图片，退化为说明文字（不会留下会发请求的 src）
+  const blocked = renderMarkdown('![远端](https://example.com/x.png)', { resolveImage: () => '' })
+  assert.equal(blocked, '<p>远端</p>')
 })
 
 test('Markdown：行内粗体 / 斜体 / 删除线 / 代码，且代码内容不被二次解析', () => {

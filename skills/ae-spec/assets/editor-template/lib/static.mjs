@@ -64,11 +64,10 @@ function renderPageElements(page, annotationsByTarget, catalog, pageIndex, optio
 }
 
 /**
- * 原型栏：页面页签 + 返回 / 重置 / 全屏。
+ * 原型栏：页面页签 + 返回 / 重置 / 退出全屏。
  * @param {object[]} pages
- * @param {{indexHref?:string, fullscreenButton?:boolean}} [options]
  */
-export function renderProtoBar(pages, options = {}) {
+export function renderProtoBar(pages) {
   const tabs = pages
     .map((page) => `<button class="proto-tab" data-goto="${escapeHtml(page.id)}">${escapeHtml(page.name || page.id)}</button>`)
     .join('')
@@ -79,8 +78,6 @@ export function renderProtoBar(pages, options = {}) {
     '<button class="proto-btn" data-proto-back>← 返回</button>',
     '<button class="proto-btn" data-proto-reset>重置</button>',
     '<button class="proto-btn" data-proto-fs-exit hidden>退出全屏</button>',
-    options.indexHref ? `<a class="proto-btn" href="${escapeHtml(options.indexHref)}">页面索引</a>` : '',
-    options.fullscreenButton ? '<button class="proto-btn" id="btn-fullscreen" type="button">全屏预览</button>' : '',
     `<span class="proto-count">${pages.length} 页</span>`,
     '</div>',
   ].join('')
@@ -281,7 +278,9 @@ const CONTROL_STYLE = [
 /** 批注在元素上的高亮 / 图钉定位与批注栏 */
 const ANNO_EXTRA_STYLE = [
   '.el.anno-hl{outline:3px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px rgba(59,110,245,.18)}',
+  '.proto-page.anno-hl{outline:3px solid var(--accent);outline-offset:-3px}',
   '.el>.pin{position:absolute;margin:0;transform:translate(-50%,-50%)}',
+  '.proto-page>.pin{position:absolute;right:10px;top:10px;margin:0;z-index:30}',
   '.annos{padding:20px 16px 60px;border-left:1px solid var(--line);height:auto;max-height:100dvh;overflow:auto;position:sticky;top:0;background:var(--card)}',
   '.annos h2{font-size:15px;margin:0 0 12px}',
   '.anno{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;cursor:pointer}',
@@ -327,7 +326,9 @@ export function renderStaticHtml(spec, options = {}) {
   let catalog = options.catalog
   if (Array.isArray(catalog)) catalog = new Map(catalog.map((item) => [item.id, item]))
 
-  const sections = Array.isArray(spec && spec.sections) ? spec.sections : []
+  const sections = Array.isArray(spec && spec.sections)
+    ? spec.sections.filter((section) => section && typeof section === 'object' && !Array.isArray(section))
+    : []
   const pages = prototypePages(spec)
   const pageNameById = new Map(pages.map((page) => [page.id, page.name || page.id]))
   const { items, counts } = buildAnnotations(spec)
@@ -389,11 +390,15 @@ export function renderStaticHtml(spec, options = {}) {
       pages: pages.map((page) => ({
         id: page.id,
         name: page.name || page.id,
-        elements: (Array.isArray(page.elements) ? page.elements : []).map((element) => ({ id: element.id })),
+        elements: (Array.isArray(page.elements) ? page.elements : [])
+          .filter((element) => element && element.id)
+          .map((element) => ({ id: element.id })),
       })),
     },
   })
-  const runtime = protoHtml || sections.length ? `<script>(${runPrototype.toString()})()</script>` : ''
+  // 运行时源码内联进 <script>：源码里出现 </script 会提前闭合标签，必须转义
+  const runtimeSource = runPrototype.toString().replace(/<\/script/gi, '<\\/script')
+  const runtime = protoHtml || sections.length ? `<script>(${runtimeSource})()</script>` : ''
 
   return [
     '<!doctype html>',

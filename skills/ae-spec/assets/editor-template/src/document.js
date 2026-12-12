@@ -92,7 +92,11 @@ const VISUAL_TERMS = [
 ]
 
 export function detectVisualTerms(markdown) {
+  // 代码块 / 行内代码里出现 px、颜色值只是示例，不算文档在描述界面
   const text = String(markdown == null ? '' : markdown)
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/~~~[\s\S]*?~~~/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
   const hits = []
   for (const term of VISUAL_TERMS) {
     term.re.lastIndex = 0

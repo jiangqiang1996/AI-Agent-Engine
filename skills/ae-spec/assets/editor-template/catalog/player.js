@@ -1,4 +1,4 @@
-import { esc, num, field, box, ctrl } from './_helpers.js'
+import { esc, num, field, box, ctrl, cssValue } from './_helpers.js'
 
 /**
  * 视频播放器占位：画面 + 进度条 + 播放控制。
@@ -33,7 +33,7 @@ export default {
   render(props, ctx) {
     const theme = ctx && ctx.theme === 'dark' ? 'dark' : 'light'
     const dark = theme === 'dark'
-    const accent = props.accent || '#3b6ef5'
+    const accent = cssValue(props.accent, '#3b6ef5')
     const progress = Math.max(0, Math.min(100, num(props.progress, 0)))
     const ink = dark ? '#dbe7f5' : '#1f2430'
     const muted = dark ? '#94a3b8' : '#6b7280'

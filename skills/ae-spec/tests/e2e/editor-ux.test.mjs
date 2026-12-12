@@ -307,6 +307,57 @@ test('编辑器交互 E2E：多选缩放、图层、连线、流程与预览提�
     )
     const afterCustom = Number(await browser.evaluate('document.querySelectorAll(".el").length'))
     assert.equal(afterCustom, beforeCustom + 1, '点击组件库应新增一个元素')
+
+    // 6) 结构化属性表单：菜单列表逐项编辑、可增删，不用手写 JSON
+    const menuAdded = await browser.evaluate(`
+      (() => {
+        const search = document.querySelector('.catalog-search');
+        if (search) {
+          search.value = '侧边导航';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        const item = [...document.querySelectorAll('.catalog-item')]
+          .find((node) => ((node.querySelector('.item-name') || {}).textContent || '').trim() === '侧边导航');
+        if (!item) return false;
+        item.click();
+        return true;
+      })()
+    `)
+    assert.equal(menuAdded, true, '组件库应能找到侧边导航')
+    await browser.evaluate(`
+      (() => {
+        const tab = [...document.querySelectorAll('.side-tab')].find((b) => b.textContent.trim() === '属性');
+        if (tab) tab.click();
+      })()
+    `)
+    await sleep(300)
+    await waitFor(async () => await browser.evaluate('document.querySelectorAll(".props .pf-group .pf-row").length'), { timeout: 10000 })
+    const structured = await browser.evaluate(`
+      (() => {
+        const row = document.querySelector('.props .pf-group .pf-row');
+        if (!row) return { error: 'no-row' };
+        const input = row.querySelector('input[type="text"]');
+        if (!input) return { error: 'no-input', html: row.innerHTML.slice(0, 400) };
+        input.value = 'E2E 菜单项';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const before = document.querySelectorAll('.props .pf-group .pf-row').length;
+        const add = document.querySelector('.props .pf-group .pf-add');
+        if (add) add.click();
+        return { before };
+      })()
+    `)
+    assert.ok(!structured.error, `菜单属性应渲染成结构化表单行：${structured.error} ${structured.html || ''}`)
+    const editedMenu = await waitSaved(info.workspace.specPath, (data) =>
+      (data.prototype?.pages || []).some((page) => (page.elements || []).some((el) =>
+        el.catalogId === 'comp-sidenav' && (el.props?.items || []).some((item) => item && item.label === 'E2E 菜单项'))))
+    assert.ok(editedMenu, '结构化表单的修改应写回 spec.json')
+    await waitFor(async () => await browser.evaluate(
+      `document.querySelectorAll('.props .pf-group .pf-row').length > ${structured.before}`,
+    ), { timeout: 5000 })
+    assert.ok(
+      (await browser.evaluate('document.querySelectorAll(".props .pf-group .pf-row").length')) > structured.before,
+      '点「添加」应新增一行菜单项',
+    )
   } finally {
     if (browser) await browser.close()
     if (dev) await dev.kill()

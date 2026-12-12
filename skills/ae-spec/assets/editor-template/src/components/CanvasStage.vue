@@ -12,6 +12,7 @@ import CanvasElement from './CanvasElement.vue'
 import { DND_TYPE } from '../composables/useCanvasInteraction.js'
 import { pageBackground } from '../constants.js'
 import { boundsOf, rectFromPoints } from '../geometry.js'
+import { isEditableTarget } from '../shortcuts.js'
 
 const props = defineProps({
   page: { type: Object, default: null },
@@ -44,7 +45,8 @@ const visibleElements = computed(() => (props.elements || []).filter((el) => el 
 const boxHandles = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se']
 const selectionBox = computed(() => {
   if (props.selectedIds.length < 2) return null
-  const picked = visibleElements.value.filter((el) => selectedSet.value.has(el.id))
+  // 只框住可编辑的元素：锁定的元素不能被整体缩放带着走
+  const picked = visibleElements.value.filter((el) => selectedSet.value.has(el.id) && !el.locked)
   if (picked.length < 2) return null
   const map = props.draft || {}
   return boundsOf(picked.map((el) => {
@@ -62,24 +64,27 @@ const selectionStyle = computed(() => {
   if (!box) return null
   return { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }
 })
-/** 只有单选单个元素时才显示缩放手柄（多选/组合缩放会改变内部相对位置，暂不支持） */
+/** 单选元素用元素自身的 8 向手柄；多选时在选区包围盒上提供整体缩放手柄 */
 const resizeEnabled = computed(() => props.selectedIds.length === 1)
 
+const pageWidth = computed(() => Number(props.page?.width) || 1440)
+const pageHeight = computed(() => Number(props.page?.height) || 900)
+
 const scalerStyle = computed(() => ({
-  width: `${(props.page?.width || 1440) * props.zoom}px`,
-  height: `${(props.page?.height || 900) * props.zoom}px`,
+  width: `${pageWidth.value * props.zoom}px`,
+  height: `${pageHeight.value * props.zoom}px`,
 }))
 
 const zoomStyle = computed(() => ({
-  width: `${props.page?.width || 1440}px`,
-  height: `${props.page?.height || 900}px`,
+  width: `${pageWidth.value}px`,
+  height: `${pageHeight.value}px`,
   transform: `scale(${props.zoom})`,
   transformOrigin: '0 0',
 }))
 
 const stageStyle = computed(() => ({
-  width: `${props.page?.width || 1440}px`,
-  height: `${props.page?.height || 900}px`,
+  width: `${pageWidth.value}px`,
+  height: `${pageHeight.value}px`,
   background: pageBackground(props.page),
 }))
 
@@ -114,15 +119,16 @@ function onDrop(event) {
 
 /** 空白处按下：框选（或空格/中键平移） */
 function onAreaPointerDown(event) {
-  const onEmpty = event.target === event.currentTarget || event.target.classList?.contains('stage')
-  if (!onEmpty) return
   if (event.button === 2) return
-
+  // 空格 / 中键平移必须在捕获阶段拦截：元素、热区、手柄上的按下也要变成平移
   if (spaceHeld.value || event.button === 1) {
     event.preventDefault()
+    event.stopPropagation()
     startPan(event)
     return
   }
+  const onEmpty = event.target === event.currentTarget || event.target.classList?.contains('stage')
+  if (!onEmpty) return
   if (event.button !== 0) return
 
   emit('clear-select')
@@ -189,7 +195,8 @@ function onWheel(event) {
 }
 
 function onKeyDown(event) {
-  if (event.code === 'Space' && !event.repeat) spaceHeld.value = true
+  // 在输入框 / 就地改字里按空格是打字，不是平移画布
+  if (event.code === 'Space' && !event.repeat && !isEditableTarget(event.target)) spaceHeld.value = true
 }
 function onKeyUp(event) {
   if (event.code === 'Space') spaceHeld.value = false
@@ -216,7 +223,7 @@ onBeforeUnmount(() => {
     :class="['canvas-area', { 'is-panning': panning, 'is-space': spaceHeld }]"
     @dragover="onDragOver"
     @drop="onDrop"
-    @pointerdown="onAreaPointerDown"
+    @pointerdown.capture="onAreaPointerDown"
     @wheel="onWheel"
     @contextmenu.prevent="emit('context-menu', $event)"
   >

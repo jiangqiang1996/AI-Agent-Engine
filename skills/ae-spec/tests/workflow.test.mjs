@@ -316,6 +316,10 @@ test('CLI catalog / component：本期层标记与可选参数', () => {
     assert.equal(listed.status, 0, listed.stderr)
     assert.match(listed.stdout, /comp-probe/)
     assert.match(listed.stdout, /本期覆盖/)
+
+    const half = runCli(['catalog', '--date', '20260101'], root)
+    assert.equal(half.status, 2, '只给 --date 或 --name 应报参数错误')
+    assert.match(half.stderr, /同时提供/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -328,6 +332,27 @@ test('编辑模型：点路径写入后可读回', async () => {
   editorModel.setByPath(obj, 'items.0.title', '首项')
   assert.equal(editorModel.getByPath(obj, 'config.showGrid'), false)
   assert.equal(editorModel.getByPath(obj, 'items.0.title'), '首项')
+})
+
+test('结构化字段默认值：按类型生成，可显式覆盖，嵌套对象用点路径落位', async () => {
+  const editorModel = await import(pathToFileURL(join(SKILL_DIR, 'assets', 'editor-template', 'src', 'model.js')).href)
+  assert.equal(editorModel.defaultForSchema({ type: 'text' }), '')
+  assert.equal(editorModel.defaultForSchema({ type: 'text', default: '预设' }), '预设')
+  assert.equal(editorModel.defaultForSchema({ type: 'number' }), 0)
+  assert.equal(editorModel.defaultForSchema({ type: 'boolean' }), false)
+  assert.equal(editorModel.defaultForSchema({ type: 'select', options: ['正常', '停用'] }), '正常')
+  assert.deepEqual(editorModel.defaultForSchema({ type: 'list', item: { type: 'text' } }), [])
+  assert.deepEqual(
+    editorModel.defaultForSchema({
+      type: 'object',
+      fields: [
+        { key: 'label', type: 'text' },
+        { key: 'config.open', type: 'boolean' },
+      ],
+    }),
+    { label: '', config: { open: false } },
+  )
+  assert.equal(editorModel.defaultForSchema(null), '')
 })
 
 test('目录内置辅助仍可直接复用（objects 归一化畸形数组）', async () => {

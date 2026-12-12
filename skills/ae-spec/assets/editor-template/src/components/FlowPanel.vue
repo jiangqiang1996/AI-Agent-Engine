@@ -26,7 +26,7 @@ const connections = computed(() => {
   const list = []
   for (const page of props.pages || []) {
     for (const el of page.elements || []) {
-      if (el.hidden) continue
+      if (!el || el.hidden) continue
       const push = (link, label, kind) => {
         if (!link || link.type !== 'page' || !link.pageId) return
         list.push({
@@ -40,6 +40,7 @@ const connections = computed(() => {
       }
       push(el.link, elementLabel(el), '元素')
       for (const hotspot of el.hotspots || []) {
+        if (!hotspot) continue
         push(hotspot.link, `${elementLabel(el)} · ${hotspot.label || '热区'}`, '热区')
       }
     }

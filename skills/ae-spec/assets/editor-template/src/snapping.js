@@ -23,7 +23,8 @@ export function collectSnapTargets(elements, excludeIds, page) {
   }
 
   for (const el of Array.isArray(elements) ? elements : []) {
-    if (!el || excluded.has(el.id)) continue
+    // 隐藏元素不在画布上，不能产生看得见的吸附参考线
+    if (!el || excluded.has(el.id) || el.hidden) continue
     const left = Number(el.x) || 0
     const top = Number(el.y) || 0
     const w = Number(el.w) || 0

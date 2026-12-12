@@ -26,8 +26,8 @@ function bulkyResult() {
     consistency: {
       problems: range(25).map((i) => ({ kind: 'missing-page', detail: `缺失 ${i}` })),
     },
-    hardConsistency: [{ kind: 'missing-page' }, { kind: 'duplicate-page' }],
-    missingImages: range(12).map((i) => `assets/${i}.png`),
+    hardConsistency: [{ kind: 'missing-page' }, { kind: 'duplicate-id' }],
+    imageProblems: range(12).map((i) => ({ src: `assets/${i}.png`, reason: '文件不存在' })),
     missingDocs: range(12).map((i) => ({ id: `s${i}`, file: `docs/${i}.md` })),
   }
 }
@@ -42,7 +42,7 @@ test('检查报告：各类数量齐全，明细按上限截断', () => {
   assert.match(text, /交互提醒   25 个（控件可点，但还没有跳转目标）/)
   assert.match(text, /一致性问题 25 个/)
   assert.match(text, /阻断问题   2 个/)
-  assert.match(text, /缺失图片   12 个/)
+  assert.match(text, /图片问题   12 个/)
   assert.match(text, /缺失文档   12 个/)
 
   const lines = text.split('\n')
@@ -61,7 +61,7 @@ test('检查报告：空结果只打印零计数，不出现多余明细', () =>
     catalogErrors: [],
     consistency: { problems: [] },
     hardConsistency: [],
-    missingImages: [],
+    imageProblems: [],
     missingDocs: [],
   })
   assert.match(text, /渲染问题   0 个/)
@@ -101,7 +101,8 @@ test('构建与原型工程报告：包含产物路径与计数', () => {
   assert.ok(proto.includes('工程       WS/dist/prototype-html'))
   assert.ok(proto.includes('页面       4 页'))
   assert.ok(proto.includes('文件       12 个'))
-  assert.ok(proto.includes('下载包     标题-原型-20260101.zip'))
+  assert.ok(!proto.includes('下载包'), '命令行只写工程目录，不应声称有下载包')
+  assert.ok(!proto.includes('标题-原型-20260101.zip'))
 })
 
 test('设计图 SVG：自定义尺寸 / 底色 / 内容原样进入 foreignObject', () => {
@@ -113,6 +114,10 @@ test('设计图 SVG：自定义尺寸 / 底色 / 内容原样进入 foreignObjec
   assert.ok(svg.includes('width:375px;height:667px'))
   assert.ok(svg.includes('<div class="page">内容</div>'))
   assert.ok(svg.endsWith('</svg>'))
+
+  const injected = buildDesignSvg({ background: '"><script>alert(1)</script>' })
+  assert.ok(!injected.includes('<script>'), '页面底色来自用户输入，必须转义')
+  assert.ok(injected.includes('&quot;&gt;&lt;script&gt;'))
 })
 
 test('设计图 SVG：非法尺寸回退默认值，空内容也是合法结构', () => {

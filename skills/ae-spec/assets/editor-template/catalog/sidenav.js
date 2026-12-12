@@ -5,6 +5,7 @@ export default {
   kind: "component",
   group: "导航与布局",
   name: "侧边导航",
+  itemLayout: "column",
   size: {"w":190,"h":280},
   defaultProps: {
   "title": "导航",
@@ -32,8 +33,17 @@ export default {
   },
   {
     "key": "items",
-    "label": "菜单 JSON",
-    "type": "json"
+    "label": "菜单项",
+    "type": "list",
+    "addLabel": "＋ 添加菜单项",
+    "item": {
+      "type": "object",
+      "fields": [
+        { "key": "label", "label": "名称", "type": "text" },
+        { "key": "page", "label": "目标页面 ID", "type": "text" },
+        { "key": "active", "label": "选中", "type": "boolean" }
+      ]
+    }
   }
 ],
   render: function (props, ctx) {

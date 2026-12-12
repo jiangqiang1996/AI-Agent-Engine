@@ -45,7 +45,7 @@ export function alignElement(element, page, mode) {
 /** 层叠顺序：同页元素数组里前移 / 后移 */
 export function reorderElement(elements, elementId, direction) {
   const list = Array.isArray(elements) ? [...elements] : []
-  const index = list.findIndex((el) => el.id === elementId)
+  const index = list.findIndex((el) => el && el.id === elementId)
   if (index < 0) return list
   const target = direction === 'front' ? list.length - 1 : direction === 'back' ? 0 : index + (direction === 'forward' ? 1 : -1)
   if (target === index || target < 0 || target >= list.length) return list

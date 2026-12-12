@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box } from './_helpers.js'
+import { esc, num, fmt, field, box, cssValue } from './_helpers.js'
 
 export default {
   id: "comp-icon",
@@ -30,5 +30,5 @@ export default {
     "type": "color"
   }
 ],
-  render: function (props) { return box('<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:' + num(props.style && props.style.fs, 26) + 'px;color:' + ((props.style && props.style.color) || '#3b6ef5') + '">' + field('text', props.text) + '</div>', props.style) },
+  render: function (props) { return box('<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:' + num(props.style && props.style.fs, 26) + 'px;color:' + cssValue(props.style && props.style.color, '#3b6ef5') + '">' + field('text', props.text) + '</div>', props.style) },
 }

@@ -136,6 +136,7 @@ export function wireControls(html, pages, options) {
   const hotspots = Array.isArray(opts.hotspots) ? opts.hotspots : []
   const elementLink = linkValueOf(opts.elementLink)
   const controls = []
+  const pageIds = new Set((Array.isArray(pages) ? pages : []).filter((page) => page && page.id).map((page) => page.id))
 
   const out = String(html == null ? '' : html).replace(TAG_RE, (match, tag, attrs, selfClose) => {
     let attrsOut = attrs
@@ -155,23 +156,26 @@ export function wireControls(html, pages, options) {
     const label = readAttr(attrsOut, 'data-label')
     let act = readAttr(attrsOut, 'data-act') || 'nav'
     const toggle = readAttr(attrsOut, 'data-toggle')
+    // 地图区域的下钻 / 返回是运行时行为，同样算已接线
+    const drill = readAttr(attrsOut, 'data-drill') || readAttr(attrsOut, 'data-drill-back')
     let goto = readAttr(attrsOut, 'data-goto')
     let link = readAttr(attrsOut, 'data-link')
     const injected = []
-    let source = goto || link ? 'explicit' : toggle ? 'toggle' : act !== 'nav' ? 'act' : elementLink ? 'element' : kind === 'auto' ? 'auto' : ''
-    let wired = Boolean(goto || link || toggle || act !== 'nav' || elementLink)
-
-    const canMatchPage = act === 'nav' || (act === 'toggle' && toggle !== 'open')
-    if (!goto && !link && canMatchPage && !elementLink) {
-      const target = matchPageName(label, pages)
-      if (target) {
-        goto = target
-        injected.push(`data-goto="${escapeAttr(target)}"`)
-        wired = true
-        source = 'page-name'
+    let source = goto || link ? 'explicit' : toggle ? 'toggle' : act !== 'nav' ? 'act' : drill ? 'drill' : elementLink ? 'element' : kind === 'auto' ? 'auto' : ''
+    let invalid = ''
+    // 显式目标必须真的能执行：悬空页面 / 无法识别的 link 不能算“已接线”
+    if (goto && !pageIds.has(goto)) invalid = `跳转目标页面不存在：${goto}`
+    if (!invalid && link) {
+      if (link.startsWith('page:')) {
+        const target = link.slice('page:'.length)
+        if (!target || !pageIds.has(target)) invalid = `跳转目标页面不存在：${target || '(空)'}`
+      } else if (link !== 'back' && link !== 'close') {
+        invalid = `无法识别的跳转：${link}`
       }
     }
+    let wired = Boolean(goto || link || (act === 'toggle' ? toggle : act !== 'nav') || drill || elementLink) && !invalid
 
+    // 同名热区是用户亲手画的精确交互，优先于按页面名做的模糊匹配
     if (!goto && !link && act === 'nav' && !wired) {
       const links = [...new Set(
         hotspots
@@ -184,6 +188,17 @@ export function wireControls(html, pages, options) {
         injected.push(`data-link="${escapeAttr(link)}"`)
         wired = true
         source = 'hotspot'
+      }
+    }
+
+    const canMatchPage = act === 'nav' || (act === 'toggle' && toggle === 'group')
+    if (!goto && !link && canMatchPage && !elementLink) {
+      const target = matchPageName(label, pages)
+      if (target) {
+        goto = target
+        injected.push(`data-goto="${escapeAttr(target)}"`)
+        wired = true
+        source = 'page-name'
       }
     }
 
@@ -202,7 +217,7 @@ export function wireControls(html, pages, options) {
       }
     }
 
-    controls.push({ tag, kind, label, act, goto, link, toggle, wired, source })
+    controls.push({ tag, kind, label, act, goto, link, toggle, drill, wired, source, invalid })
     return `<${tag}${attrsOut}${injected.length ? ' ' + injected.join(' ') : ''}${selfClose}>`
   })
 

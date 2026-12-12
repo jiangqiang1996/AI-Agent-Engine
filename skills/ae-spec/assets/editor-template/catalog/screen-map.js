@@ -1,4 +1,4 @@
-import { esc, fmt, num } from './_helpers.js'
+import { esc, fmt, num, cssValue } from './_helpers.js'
 import { MAP_OPTIONS, alpha, resolveMap } from './_geo.js'
 import { mapDrillContainer } from './chart-map.js'
 
@@ -22,7 +22,7 @@ export default {
   icon: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 4l4-1 4 1.4 4-1.4v9l-4 1.4L6 12l-4 1.4z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><circle cx="8" cy="7.4" r="1.3" fill="currentColor"/></svg>',
   size: { w: 960, h: 680 },
   defaultProps: {
-    map: 'china',
+    map: '中国',
     accent: '#58c8ff',
     highlight: ['广东省', '江苏省', '浙江省', '四川省', '重庆市', '北京市'],
     points: DEFAULT_POINTS,
@@ -48,7 +48,7 @@ export default {
   render(props, ctx) {
     const theme = ctx && ctx.theme === 'dark' ? 'dark' : 'light'
     const map = resolveMap(props)
-    const accent = props.accent || (theme === 'dark' ? '#58c8ff' : '#3b6ef5')
+    const accent = cssValue(props.accent, theme === 'dark' ? '#58c8ff' : '#3b6ef5')
     const highlight = Array.isArray(props.highlight) ? props.highlight.map(String) : []
     const points = Array.isArray(props.points) ? props.points : []
     const showPoints = props.showPoints !== false

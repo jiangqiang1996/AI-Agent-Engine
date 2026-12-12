@@ -30,6 +30,14 @@ export const PAGE_PRESENTS = {
   'drawer-left': '左侧抽屉',
 }
 
+/** 全部合法的呈现方式（顺序即下拉顺序） */
+export const PAGE_PRESENTATIONS = Object.keys(PAGE_PRESENTS)
+
+/** 规范化页面呈现方式；非法值回退整页 */
+export function normalizePresent(value) {
+  return PAGE_PRESENTATIONS.includes(value) ? value : 'page'
+}
+
 /**
  * 元素跳转的转场动画（Figma 的交互细节）。
  * 空字符串表示即时切换；导出运行时按 key 给目标页加对应的进入动画。
@@ -44,12 +52,25 @@ export const LINK_TRANSITIONS = {
   'smart-animate': '智能动画',
 }
 
-/** 页面实际底色（语义 token 或任意 CSS 颜色） */
+/**
+ * 页面底色是否可安全写进样式：只拒绝能发起请求 / 执行脚本 / 逃出声明块的写法。
+ * 允许颜色关键字、hex、rgb(a) / hsl(a) 与渐变等纯颜色函数。
+ */
+export function isSafePageBackground(value) {
+  const text = String(value == null ? '' : value).trim()
+  if (!text) return false
+  if (/url\s*\(|image-set\s*\(|@import|expression\s*\(|javascript:/i.test(text)) return false
+  if (/[;{}<>]/.test(text)) return false
+  return true
+}
+
+/** 页面实际底色（语义 token 或任意 CSS 颜色；不安全的写法回退主题色） */
 export function pageBackground(page) {
   const value = page && typeof page.bg === 'string' ? page.bg.trim() : ''
   if (value) {
     const preset = PAGE_BACKGROUNDS[value]
-    return preset ? preset.bg : value
+    if (preset) return preset.bg
+    if (isSafePageBackground(value)) return value
   }
   return page && page.theme === 'dark' ? PAGE_BACKGROUNDS.dark.bg : PAGE_BACKGROUNDS.light.bg
 }

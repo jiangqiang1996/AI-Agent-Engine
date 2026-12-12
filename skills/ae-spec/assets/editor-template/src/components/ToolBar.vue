@@ -30,7 +30,7 @@ const props = defineProps({
 
 const emit = defineEmits([
   'select-page', 'rename-page', 'remove-page', 'add-page',
-  'present-change', 'bg-change', 'resolution-change',
+  'present-change', 'bg-change', 'resolution-change', 'size-change',
   'zoom-in', 'zoom-out', 'fit', 'zoom-set',
   'undo', 'redo', 'group', 'ungroup', 'copy-page', 'paste-page', 'copy', 'cut', 'paste',
   'toggle-help', 'save', 'view-change',
@@ -160,7 +160,7 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
         <select
           :value="bgKey"
           title="页面底色：组件会按底色自动适配深/浅配色"
-          @change="bgKey !== '__custom' && emit('bg-change', $event.target.value)"
+          @change="$event.target.value !== '__custom' && emit('bg-change', $event.target.value)"
         >
           <option v-for="(presetValue, key) in PAGE_BACKGROUNDS" :key="key" :value="key">
             {{ presetValue.label }}
@@ -178,7 +178,7 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
 
         <select
           :value="preset"
-          title="页面分辨率"
+          title="页面分辨率预设"
           @change="emit('resolution-change', $event.target.value)"
         >
           <option v-if="!preset" value="" disabled>自定义 {{ page ? `${page.width}×${page.height}` : '' }}</option>
@@ -186,6 +186,26 @@ const redoLabel = computed(() => `重做（${shortcutLabel(ACTIONS.REDO, props.p
             {{ value.label }}
           </option>
         </select>
+
+        <span class="page-size" title="页面分辨率（宽 × 高，可自定义）">
+          <input
+            type="number"
+            min="120"
+            step="1"
+            aria-label="页面宽度"
+            :value="page ? page.width : 1440"
+            @change="emit('size-change', { width: Number($event.target.value) })"
+          />
+          <span class="page-size-x">×</span>
+          <input
+            type="number"
+            min="120"
+            step="1"
+            aria-label="页面高度"
+            :value="page ? page.height : 900"
+            @change="emit('size-change', { height: Number($event.target.value) })"
+          />
+        </span>
 
         <button title="缩小" @click="emit('zoom-out')">−</button>
         <button title="点一下循环切换缩放档位" @click="nextZoom">{{ zoomText }}</button>

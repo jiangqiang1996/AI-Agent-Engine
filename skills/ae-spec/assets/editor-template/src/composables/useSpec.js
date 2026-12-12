@@ -17,14 +17,21 @@ const SAVE_DELAY = 600
 export function useSpec() {
   const spec = shallowRef(null)
   const status = ref('正在加载…')
+  /** 加载时的非致命问题（缺文档 / spec.json 缺失等），由界面提示给用户 */
+  const loadWarning = ref('')
   const dirty = ref(false)
   const history = shallowRef(createHistory())
   const depth = ref({ undo: 0, redo: 0 })
 
   let saveTimer = null
-  let saving = false
-  /** 保存进行中又有新改动：等这次保存结束后必须再存一次，不能丢 */
-  let queued = false
+  /**
+   * 保存按「修订号」推进：每次改动 revision+1，写盘成功才把 savedRevision 追上去。
+   * 同一时刻只有一条保存链，并发调用者（自动保存 / 手动保存 / 导出前保存）共享它，
+   * 因此 `await saveNow()` 返回时，调用那一刻的内容一定已经落盘。
+   */
+  let revision = 0
+  let savedRevision = 0
+  let draining = null
 
   function setStatus(text) {
     status.value = text
@@ -34,50 +41,62 @@ export function useSpec() {
     depth.value = historyDepth(history.value)
   }
 
-  async function saveNow() {
-    if (!spec.value) return
-    if (saving) {
-      queued = true
-      return
+  /** 把 revision 追平：写盘期间的新改动会在同一条链里继续保存 */
+  function drain() {
+    if (draining) return draining
+    const task = (async () => {
+      while (savedRevision < revision) {
+        const target = revision
+        const body = JSON.stringify(spec.value)
+        let ok = false
+        try {
+          const res = await fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+          })
+          const data = await res.json()
+          ok = Boolean(data.ok)
+          if (ok) {
+            savedRevision = target
+            setStatus(`已保存 ${new Date().toLocaleTimeString()}`)
+          } else {
+            setStatus(`保存失败：${data.error || '未知错误'}`)
+          }
+        } catch (error) {
+          setStatus(`保存失败：${error.message}`)
+        }
+        // 失败就停下：保留 dirty，等下一次修改或手动保存再重试，避免死循环
+        if (!ok) break
+      }
+      dirty.value = savedRevision < revision
+      return savedRevision >= revision
+    })()
+    draining = task
+    const release = () => {
+      if (draining === task) draining = null
     }
+    task.then(release, release)
+    return task
+  }
+
+  /** @returns {Promise<boolean>} 是否已保存到最新修订 */
+  async function saveNow() {
+    if (!spec.value) return true
     if (saveTimer) {
       clearTimeout(saveTimer)
       saveTimer = null
     }
-    saving = true
-    try {
-      const res = await fetch('/api/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(spec.value),
-      })
-      const data = await res.json()
-      if (data.ok) {
-        dirty.value = false
-        setStatus(`已保存 ${new Date().toLocaleTimeString()}`)
-      } else {
-        dirty.value = true
-        setStatus(`保存失败：${data.error || '未知错误'}`)
-      }
-    } catch (error) {
-      dirty.value = true
-      setStatus(`保存失败：${error.message}`)
-    } finally {
-      saving = false
-      // 保存期间又有改动：立刻补一次，避免这串改动只留在内存里
-      if (queued) {
-        queued = false
-        scheduleSave()
-      }
-    }
+    return drain()
   }
 
   function scheduleSave() {
+    revision += 1
     dirty.value = true
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
       saveTimer = null
-      saveNow()
+      drain()
     }, SAVE_DELAY)
   }
 
@@ -173,8 +192,10 @@ export function useSpec() {
     const list = Array.isArray(elements) ? elements.filter(Boolean) : []
     if (!list.length) return
     updateSpec((next) => {
-      const target = (next.prototype?.pages || []).find((p) => p.id === pageId)
-      if (target) target.elements = [...(target.elements || []), ...list]
+      const target = (next.prototype?.pages || []).find((p) => p && p.id === pageId)
+      if (!target) return
+      const existing = Array.isArray(target.elements) ? target.elements : []
+      target.elements = [...existing, ...list]
     }, options)
   }
 
@@ -184,7 +205,9 @@ export function useSpec() {
     if (!picked.size) return
     updateSpec((next) => {
       for (const p of next.prototype?.pages || []) {
-        p.elements = (p.elements || []).filter((el) => !picked.has(el.id))
+        if (!p) continue
+        const list = Array.isArray(p.elements) ? p.elements : []
+        p.elements = list.filter((el) => el && !picked.has(el.id))
       }
       next.annotations = pruneAnnotations(next.annotations, [...picked])
     }, options)
@@ -195,7 +218,7 @@ export function useSpec() {
     updateSpec((next) => {
       next.prototype = next.prototype || {}
       const pages = next.prototype.pages || []
-      const index = pages.findIndex((p) => p.id === afterPageId)
+      const index = pages.findIndex((p) => p && p.id === afterPageId)
       const at = index < 0 ? pages.length : index + 1
       next.prototype.pages = [...pages.slice(0, at), newPage, ...pages.slice(at)]
     })
@@ -204,7 +227,7 @@ export function useSpec() {
   /** 改当前页的字段 */
   function updatePage(pageId, patch, options = {}) {
     updateSpec((next) => {
-      const target = (next.prototype?.pages || []).find((p) => p.id === pageId)
+      const target = (next.prototype?.pages || []).find((p) => p && p.id === pageId)
       if (!target) return
       Object.assign(target, patch)
     }, options)
@@ -215,7 +238,10 @@ export function useSpec() {
       const res = await fetch('/api/load')
       const data = await res.json()
       if (!data.ok) throw new Error(data.error || '加载失败')
+      loadWarning.value = String(data.warning || '')
       spec.value = data.spec
+      revision = 0
+      savedRevision = 0
       dirty.value = false
       history.value = createHistory()
       syncDepth()
@@ -226,7 +252,12 @@ export function useSpec() {
     }
   }
 
-  const pages = computed(() => spec.value?.prototype?.pages || [])
+  const pages = computed(() => {
+    const list = spec.value?.prototype?.pages
+    return Array.isArray(list)
+      ? list.filter((page) => page && typeof page === 'object' && !Array.isArray(page))
+      : []
+  })
   const canUndoState = computed(() => depth.value.undo > 0)
   const canRedoState = computed(() => depth.value.redo > 0)
 
@@ -234,6 +265,7 @@ export function useSpec() {
     spec,
     pages,
     status,
+    loadWarning,
     dirty,
     depth,
     canUndo: canUndoState,

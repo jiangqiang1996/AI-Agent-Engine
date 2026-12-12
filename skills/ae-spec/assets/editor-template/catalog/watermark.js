@@ -1,4 +1,4 @@
-import { esc, num, field, colorsOf } from './_helpers.js'
+import { esc, num, field, colorsOf, cssValue } from './_helpers.js'
 
 /**
  * 水印（Element Plus Watermark）：
@@ -13,7 +13,7 @@ function renderWatermark(props, ctx) {
   const gapX = Math.max(80, num(props.gapX, 180))
   const gapY = Math.max(50, num(props.gapY, 120))
   const angle = num(props.angle, -20)
-  const color = props.color || (c.dark ? 'rgba(160,190,230,.16)' : 'rgba(31,36,48,.10)')
+  const color = cssValue(props.color, c.dark ? 'rgba(160,190,230,.16)' : 'rgba(31,36,48,.10)')
   const fontSize = Math.max(9, num(props.fontSize, 12))
   const cols = Math.ceil(width / gapX) + 2
   const rows = Math.ceil(height / gapY) + 2
@@ -28,7 +28,7 @@ function renderWatermark(props, ctx) {
       index += 1
     }
   }
-  return `<div style="position:relative;width:100%;height:100%;overflow:hidden;background:${props.bg || 'transparent'};border-radius:6px">${tiles}</div>`
+  return `<div style="position:relative;width:100%;height:100%;overflow:hidden;background:${cssValue(props.bg, 'transparent')};border-radius:6px">${tiles}</div>`
 }
 
 export default {

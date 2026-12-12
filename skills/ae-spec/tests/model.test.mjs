@@ -195,12 +195,38 @@ test('一致性：坏引用 / 重复 id / 缺失锚点都是阻断项，页面�
   spec.annotations = []
   spec.prototype.pages.push(defaultPage({ id: 'p1', name: '重复' }))
   report = checkConsistency(spec)
-  assert.ok(report.problems.some((p) => p.kind === 'duplicate-page'))
+  assert.ok(report.problems.some((p) => p.kind === 'duplicate-id' && p.id === 'p1'))
 
+  // 章节与页面撞名同样要报：批注锚点是全局 id 空间
   spec.prototype.pages.pop()
+  spec.sections.push({ id: 'p1', title: '与页面撞名', markdown: '' })
+  report = checkConsistency(spec)
+  assert.ok(report.problems.some((p) => p.kind === 'duplicate-id' && p.id === 'p1' && /章节 \/ 页面/.test(p.detail)))
+
+  spec.sections.pop()
   spec.sections.push({ id: 's1', title: '重复章节', markdown: '' })
   report = checkConsistency(spec)
-  assert.ok(report.problems.some((p) => p.kind === 'duplicate-section'))
+  assert.ok(report.problems.some((p) => p.kind === 'duplicate-id' && p.id === 's1'))
+
+  spec.sections.pop()
+  spec.prototype.startPageId = 'ghost'
+  report = checkConsistency(spec)
+  assert.ok(report.problems.some((p) => p.kind === 'missing-start-page' && p.pageId === 'ghost'))
+
+  spec.prototype.startPageId = 'p1'
+  spec.sections = [
+    { id: 's1', title: '甲', file: 'docs/shared.md', markdown: '' },
+    { id: 's2', title: '乙', file: 'docs/shared.md', markdown: '' },
+  ]
+  report = checkConsistency(spec)
+  assert.ok(report.problems.some((p) => p.kind === 'duplicate-section-file'))
+})
+
+test('页面名重复只提醒，不阻断（id 仍是唯一身份）', () => {
+  const spec = makeSkeleton()
+  spec.prototype.pages.push(defaultPage({ id: 'p2', name: spec.prototype.pages[0].name }))
+  const report = checkConsistency(spec)
+  assert.ok(report.problems.some((p) => p.kind === 'duplicate-page-name'))
 })
 
 test('互补原则：已关联原型的章节重复描述视觉细节会被提示', () => {
@@ -345,6 +371,10 @@ test('isInside：目录自身与其子路径为真，兄弟前缀为假', () => 
   assert.equal(isInside('/a/b', '/a/b/c'), true)
   assert.equal(isInside('/a/b', '/a/bc'), false)
   assert.equal(isInside('/a/b', '/a'), false)
+  if (process.platform === 'win32') {
+    assert.equal(isInside('C:\\WS', 'c:\\ws\\a.png'), true, 'Windows 路径大小写不敏感')
+    assert.equal(isInside('C:\\WS', 'C:\\WSX\\a.png'), false)
+  }
 })
 
 test('isDataUrl', () => {

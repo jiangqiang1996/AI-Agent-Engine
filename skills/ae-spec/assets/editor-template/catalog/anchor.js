@@ -53,7 +53,20 @@ export default {
     ],
   },
   propSchema: [
-    { key: 'items', label: '锚点 JSON', type: 'json' },
+    {
+      key: 'items',
+      label: '锚点',
+      type: 'list',
+      addLabel: '＋ 添加锚点',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'label', label: '标题', type: 'text' },
+          { key: 'href', label: '锚点', type: 'text' },
+          { key: 'level', label: '层级', type: 'number' },
+        ],
+      },
+    },
     { key: 'active', label: '当前高亮', type: 'text' },
   ],
   render(props, ctx) {

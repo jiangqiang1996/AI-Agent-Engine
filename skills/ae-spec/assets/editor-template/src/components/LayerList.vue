@@ -18,8 +18,10 @@ const emit = defineEmits(['select', 'toggle-select', 'update'])
 
 const selectedSet = computed(() => new Set(props.selectedIds))
 
-/** 顶层在前，符合图层面板的直觉 */
-const rows = computed(() => [...props.elements].reverse())
+/** 顶层在前，符合图层面板的直觉；畸形条目直接跳过 */
+const rows = computed(() => [...props.elements]
+  .filter((el) => el && typeof el === 'object' && !Array.isArray(el))
+  .reverse())
 
 const editingId = ref('')
 const draftName = ref('')
@@ -31,6 +33,15 @@ function nameOf(el) {
   if (el.kind === 'image') return el.alt || '图片'
   const def = props.defOf(el.catalogId)
   return (def && def.name) || el.catalogId || el.id
+}
+
+/** 图层类型图标：只看字符串 id，畸形字段不崩溃 */
+function kindOf(el) {
+  if (!el) return { css: 'component', icon: '▤' }
+  const id = typeof el.catalogId === 'string' ? el.catalogId : ''
+  if (el.kind === 'image') return { css: 'image', icon: '▣' }
+  if (id.startsWith('chart') || id.startsWith('screen-map')) return { css: 'chart', icon: '◔' }
+  return { css: 'component', icon: '▤' }
 }
 
 function onRowClick(event, id) {
@@ -80,9 +91,7 @@ function cancelRename() {
         @dblclick.stop="startRename(el)"
         @keydown.enter="onRowClick($event, el.id)"
       >
-        <span class="layer-kind" :data-kind="el.kind === 'image' ? 'image' : (el.catalogId || '').startsWith('chart') || (el.catalogId || '').startsWith('screen-map') ? 'chart' : 'component'">
-          {{ el.kind === 'image' ? '▣' : el.catalogId && el.catalogId.startsWith('chart') ? '◔' : '▤' }}
-        </span>
+        <span class="layer-kind" :data-kind="kindOf(el).css">{{ kindOf(el).icon }}</span>
         <input
           v-if="editingId === el.id"
           ref="inputRef"
@@ -90,8 +99,8 @@ function cancelRename() {
           class="layer-rename"
           @click.stop
           @blur="commitRename(el)"
-          @keydown.enter.prevent="commitRename(el)"
-          @keydown.esc.prevent="cancelRename"
+          @keydown.enter.stop.prevent="commitRename(el)"
+          @keydown.esc.stop.prevent="cancelRename"
         />
         <span v-else class="layer-name">{{ nameOf(el) }}</span>
         <span v-if="el.groupId" class="layer-group" title="属于一个组合">组合</span>

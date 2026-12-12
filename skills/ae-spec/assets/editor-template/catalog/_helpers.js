@@ -38,7 +38,8 @@ export function fmt(value) {
 
 export function paletteOf(props) {
   const colors = props && props.config && props.config.colors
-  return Array.isArray(colors) && colors.length ? colors : DEFAULT_PALETTE
+  const list = Array.isArray(colors) ? colors.map((color) => cssValue(color)).filter(Boolean) : []
+  return list.length ? list : DEFAULT_PALETTE
 }
 
 /** 从渲染上下文取主题；缺省浅色 */
@@ -64,16 +65,27 @@ export function colorsOf(ctx) {
   }
 }
 
+/** 写进 style 属性的值：去掉能逃出声明块 / 触发脚本或请求的字符与函数 */
+export function cssValue(value, fallback = '') {
+  const text = String(value == null ? '' : value)
+    .replace(/[;{}<>"']/g, '')
+    .replace(/url\s*\(/gi, '')
+    .replace(/expression\s*\(/gi, '')
+    .replace(/javascript\s*:/gi, '')
+    .trim()
+  return text || fallback
+}
+
 export function styleString(style) {
   const s = style || {}
   let css = ''
-  if (s.bg) css += 'background:' + s.bg + ';'
-  if (s.color) css += 'color:' + s.color + ';'
-  if (s.border) css += 'border:' + s.border + ';'
+  if (s.bg) css += 'background:' + cssValue(s.bg) + ';'
+  if (s.color) css += 'color:' + cssValue(s.color) + ';'
+  if (s.border) css += 'border:' + cssValue(s.border) + ';'
   if (s.radius != null) css += 'border-radius:' + num(s.radius, 0) + 'px;'
   if (s.fs != null) css += 'font-size:' + num(s.fs, 14) + 'px;'
-  if (s.weight != null) css += 'font-weight:' + s.weight + ';'
-  if (s.align) css += 'text-align:' + s.align + ';'
+  if (s.weight != null && /^(normal|bold|[1-9]00)$/.test(String(s.weight))) css += 'font-weight:' + s.weight + ';'
+  if (s.align != null && /^(left|center|right|justify)$/.test(String(s.align))) css += 'text-align:' + s.align + ';'
   if (s.padding != null) css += 'padding:' + num(s.padding, 0) + 'px;'
   return css
 }
@@ -81,6 +93,30 @@ export function styleString(style) {
 /** 组件最外层容器（占满元素框） */
 export function box(inner, style) {
   return '<div style="width:100%;height:100%;box-sizing:border-box;overflow:hidden;' + styleString(style) + '">' + inner + '</div>'
+}
+
+/**
+ * 组合另一个目录条目：调用它的 render()，并把它的可编辑字段路径
+ * 重写到本条目 props 的命名空间下（`<prefix>.<原路径>`）。
+ *
+ * 模板的 `defaultProps[prefix]` 保存子条目的默认 props，`render` 再把
+ * `props[prefix]` 传回子条目；因此就地改字写回的是模板自己的 props，
+ * 下一次渲染又会传回子条目，组合关系不会丢。
+ *
+ * @param {object} def 子目录条目（含 render）
+ * @param {object} props 子条目的 props
+ * @param {object} ctx 渲染上下文
+ * @param {string} prefix 本模板内的命名空间，如 `topbar`
+ */
+export function compose(def, props, ctx, prefix) {
+  if (!def || typeof def.render !== 'function') return ''
+  const html = String(def.render(props && typeof props === 'object' ? props : {}, ctx) || '')
+  const ns = String(prefix == null ? '' : prefix)
+  if (!ns) return html
+  return html
+    .replace(/data-prop="([^"]*)"/g, (match, key) => 'data-prop="' + esc(ns + '.' + key) + '"')
+    // 本地控件分组 / 受控面板是页面级 id：组合两次同名子条目时必须各自命名空间化
+    .replace(/\b(data-toggle-group|data-panel|data-ctrl-panel|data-close-panel)="([^"]+)"/g, (match, attr, id) => `${attr}="${esc(ns + '-' + id)}"`)
 }
 
 /** 可编辑字段：编辑器会把 data-prop 变成 contenteditable，静态页只是普通文本 */

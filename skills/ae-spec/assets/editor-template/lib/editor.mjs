@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url'
 
 import { makeSkeleton } from './model.mjs'
 import { writeWorkspaceSpec } from './docs.mjs'
-import { workspaceDirs } from './paths.mjs'
+import { ensureEsmPackage, samePath, workspaceDirs } from './paths.mjs'
 
 /** 编辑器模板目录：<技能>/assets/editor-template */
 export const TEMPLATE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** 复制编辑器时跳过的目录：依赖、构建产物、缓存 */
-const SKIP_COPY = new Set(['node_modules', 'dist', '.vite'])
+/** 复制编辑器时跳过的目录：依赖、构建产物、缓存与版本库 */
+const SKIP_COPY = new Set(['node_modules', 'dist', '.vite', '.git'])
 
 /**
  * 在需求工作区内安装编辑器。
@@ -36,8 +36,13 @@ export function installEditor(options = {}) {
   if (existsSync(editorDir) && options.force) {
     rmSync(editorDir, { recursive: true, force: true })
   }
+  if (existsSync(editorDir) && !statSync(editorDir).isDirectory()) {
+    throw new Error(`编辑器路径不是目录：${editorDir}`)
+  }
 
   mkdirSync(workspace.dir, { recursive: true })
+  // catalog/ 位于用户项目里：用目录内的 package.json 固定 .js 为 ESM，不依赖用户项目配置
+  ensureEsmPackage(workspace.catalogDir)
   if (!existsSync(workspace.specPath)) {
     writeWorkspaceSpec(workspace, makeSkeleton())
   }
@@ -66,7 +71,7 @@ function resolveSeed(workspace, from) {
     const name = rest.join('/')
     if (!date || !name) throw new Error('--from 需要 <YYYYMMDD>/<需求名>')
     const previous = workspaceDirs(workspace.root, { slug: workspace.slug, date, name })
-    if (previous.dir === workspace.dir) throw new Error('--from 不能指向当前工作区')
+    if (samePath(previous.dir, workspace.dir)) throw new Error('--from 不能指向当前工作区')
     if (!existsSync(previous.editorDir)) throw new Error(`--from 指向的工作区没有编辑器：${previous.editorDir}`)
     return { type: 'workspace', dir: previous.editorDir }
   }
@@ -75,7 +80,11 @@ function resolveSeed(workspace, from) {
   return { type: 'template', dir: TEMPLATE_DIR }
 }
 
-/** 最近一个带编辑器的需求工作区：日期倒序，同日期按编辑器修改时间倒序。 */
+/**
+ * 最近一个带编辑器的需求工作区：日期倒序，同日期按编辑器修改时间倒序。
+ * 返回真实存在的 `.editor` 路径；不把目录名重新规范化后再拼接，
+ * 否则历史目录名与规范化结果不一致时会指向不存在的路径。
+ */
 function latestEditorWorkspace(workspace) {
   const slugRoot = resolve(workspace.dir, '..', '..')
   if (!existsSync(slugRoot)) return null
@@ -86,9 +95,9 @@ function latestEditorWorkspace(workspace) {
     for (const nameEntry of readdirSync(dateDir, { withFileTypes: true })) {
       if (!nameEntry.isDirectory()) continue
       const dir = join(dateDir, nameEntry.name)
-      if (dir === workspace.dir) continue
+      if (samePath(dir, workspace.dir)) continue
       const editorDir = join(dir, '.editor')
-      if (existsSync(editorDir)) candidates.push({ date: dateEntry.name, name: nameEntry.name, mtime: statSync(editorDir).mtimeMs })
+      if (existsSync(editorDir)) candidates.push({ date: dateEntry.name, name: nameEntry.name, editorDir, mtime: statSync(editorDir).mtimeMs })
     }
   }
   candidates.sort((a, b) => {
@@ -96,6 +105,5 @@ function latestEditorWorkspace(workspace) {
     if (a.mtime !== b.mtime) return b.mtime - a.mtime
     return b.name.localeCompare(a.name)
   })
-  const latest = candidates[0]
-  return latest ? workspaceDirs(workspace.root, { slug: workspace.slug, date: latest.date, name: latest.name }) : null
+  return candidates[0] || null
 }

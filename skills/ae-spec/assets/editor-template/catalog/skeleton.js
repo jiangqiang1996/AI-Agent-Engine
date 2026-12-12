@@ -1,4 +1,4 @@
-import { num, colorsOf } from './_helpers.js'
+import { num, colorsOf, cssValue } from './_helpers.js'
 
 /**
  * 骨架屏（Element Plus Skeleton）：
@@ -20,8 +20,8 @@ function renderSkeleton(props, ctx) {
   return `<div style="width:100%;height:100%;box-sizing:border-box;display:flex;gap:12px;padding:14px;background:${c.panel};border:1px solid ${c.line};border-radius:8px;overflow:hidden">
     ${avatar ? `<span style="flex:0 0 auto;width:${num(props.avatarSize, 44)}px;height:${num(props.avatarSize, 44)}px;border-radius:50%;background:${c.dark ? 'rgba(120,160,220,.22)' : '#eef1f6'}"></span>` : ''}
     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:9px">
-      ${title ? bar(props.titleWidth || '46%', 14, c, 4) : ''}
-      ${Array.from({ length: rows }, (_, index) => bar(rowWidths[index] || `${Math.max(38, 96 - index * 12)}%`, 10, c)).join('')}
+      ${title ? bar(cssValue(props.titleWidth, '46%'), 14, c, 4) : ''}
+      ${Array.from({ length: rows }, (_, index) => bar(cssValue(rowWidths[index], `${Math.max(38, 96 - index * 12)}%`), 10, c)).join('')}
     </div>
   </div>`
 }

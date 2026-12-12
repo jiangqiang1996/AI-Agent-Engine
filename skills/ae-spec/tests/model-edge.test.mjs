@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import {
   buildAnnotations,
+  checkConsistency,
   checkRender,
   collectImageSources,
   collectTargets,
@@ -82,6 +83,7 @@ test('图片素材：绝对路径 / 越界 / 缺失都记为 missing，data URL 
             defaultImage({ id: 'up', src: '../secret.png' }),
             defaultImage({ id: 'data', src: 'data:image/png;base64,AAAA' }),
             defaultImage({ id: 'missing', src: 'assets/none.png' }),
+            { ...defaultImage({ id: 'hidden', src: 'assets/hidden-missing.png' }), hidden: true },
           ],
         }],
       },
@@ -96,6 +98,7 @@ test('图片素材：绝对路径 / 越界 / 缺失都记为 missing，data URL 
     assert.ok(result.missing.includes('../secret.png'))
     assert.ok(result.missing.includes('assets/none.png'))
     assert.ok(result.missing.includes(join(root, 'assets', 'a.png')), '绝对路径即使存在也必须拒绝')
+    assert.ok(!result.missing.includes('assets/hidden-missing.png'), '隐藏元素不导出，缺图也不该报')
     assert.equal(isDataUrl('data:image/png;base64,AA'), true)
     assert.equal(isDataUrl('assets/a.png'), false)
   } finally {
@@ -156,6 +159,55 @@ test('页面与元素默认值：自定义尺寸 / 底色 / 主题，畸形输�
   assert.deepEqual(prototypePages(null), [])
   assert.deepEqual(prototypePages({ prototype: { pages: 'x' } }), [])
   assert.equal(findPage({ prototype: { pages: [{ id: 'a' }] } }, 'a').id, 'a')
+})
+
+test('一致性：批注缺 id / id 重复 / 枚举非法都会阻断', () => {
+  const spec = {
+    sections: [{ id: 's1', title: '章节', markdown: '' }],
+    prototype: { startPageId: 'p1', pages: [{ id: 'p1', name: '页', width: 200, height: 120, elements: [] }] },
+    annotations: [
+      { id: 'a1', targetId: 's1', category: 'bug', severity: 'minor', status: 'open', text: '分类非法' },
+      { id: 'a1', targetId: 'p1', category: 'issue', severity: 'fatal', status: 'done', text: '重复 id + 枚举非法' },
+      { targetId: 'p1', text: '缺少 id' },
+      { id: 'a4', targetId: 'p1', text: '回复类型错误', replies: 'x' },
+    ],
+  }
+  const problems = checkConsistency(spec).problems.filter((problem) => problem.kind === 'invalid-annotation')
+  const details = problems.map((problem) => problem.detail).join('\n')
+  assert.match(details, /category 非法：bug/)
+  assert.match(details, /批注 id 重复：a1/)
+  assert.match(details, /severity 非法：fatal/)
+  assert.match(details, /status 非法：done/)
+  assert.match(details, /缺少 id/)
+  assert.match(details, /replies 必须是数组/)
+})
+
+test('渲染自检：未知元素类型与非法页面尺寸都有明确问题，不静默通过', () => {
+  const spec = { prototype: { pages: [{ id: 'p1', name: '页', width: 200, height: 120, elements: [{ id: 'x', kind: 'bogus', x: 0, y: 0, w: 10, h: 10 }] }] } }
+  const report = checkRender(spec, SIMPLE_CATALOG)
+  assert.ok(report.problems.some((problem) => problem.kind === 'unknown-kind' && problem.elementId === 'x'))
+
+  const badSize = checkRender({ prototype: { pages: [{ id: 'p2', name: '坏尺寸', width: 0, height: -1, elements: [] }] } }, SIMPLE_CATALOG)
+  assert.ok(badSize.problems.some((problem) => problem.kind === 'invalid-page-size' && problem.pageId === 'p2'))
+})
+
+test('畸形条目：检查报问题而不是崩溃，静态渲染跳过坏页面', () => {
+  const spec = {
+    sections: [],
+    prototype: {
+      pages: [
+        null,
+        'x',
+        { id: 'p1', name: '页', width: 100, height: 100, elements: [null, { id: 'e1', kind: 'catalog', catalogId: 'comp-x', x: 0, y: 0, w: 10, h: 10, props: {} }] },
+      ],
+    },
+    annotations: [],
+  }
+  const render = checkRender(spec, SIMPLE_CATALOG)
+  assert.ok(render.problems.some((problem) => problem.kind === 'invalid-element'))
+  const consistency = checkConsistency(spec)
+  assert.ok(consistency.problems.filter((problem) => problem.kind === 'missing-id').length >= 3, '坏页面 / 坏元素都要报')
+  assert.doesNotThrow(() => renderStaticHtml(spec, { catalog: SIMPLE_CATALOG }))
 })
 
 test('批注视图：忽略非对象条目，缺省字段补齐且不改原数据', () => {
@@ -262,7 +314,8 @@ test('完整只读页：多页面 + 文档 + 批注 + 隐藏元素 + 转场的�
   assert.equal(/https?:\/\//.test(html.replace(/xmlns(:\w+)?="https?:\/\/[^"]*"/g, '')), false)
 })
 
-test('sectionPageIds 只保留非空字符串', () => {
+test('sectionPageIds 只保留非空字符串（去空白、去重）', () => {
   assert.deepEqual(sectionPageIds({ pageIds: ['a', '', null, 0, 'b'] }), ['a', 'b'])
+  assert.deepEqual(sectionPageIds({ pageIds: [' a ', 'a', 'b'] }), ['a', 'b'])
   assert.deepEqual(sectionPageIds({ pageIds: 'a' }), [])
 })

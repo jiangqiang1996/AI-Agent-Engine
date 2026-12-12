@@ -12,6 +12,7 @@
 | 本期层 | `<工作区>/catalog/*.js` | 用户扩展；**同名 `id` 覆盖内置层** |
 
 - 加载顺序：先内置层、后本期层，后加载者覆盖先加载者的同名 `id`。
+- 工作区 `catalog/` 自带一个最小 `package.json`（`{"type":"module"}`）：无论用户项目本身是 ESM 还是 CommonJS，目录模块都按 ESM 解析。
 - 只扫描目录下的 `*.js` 文件；以 `_` 或 `.` 开头的文件不是条目（如公共辅助 `_helpers.js`）。
 - 禁止目录穿越：文件名必须匹配 `^[A-Za-z0-9._-]+\.js$`，服务端会再次校验目标位于目录内。
 - 查看真实清单：`node scripts/spec.mjs catalog`（可按 `--date/--name` 附加本期覆盖条目），
@@ -29,6 +30,7 @@
 | 已有条目能表达该业务对象与交互 | 直接拖入，只改 `props` |
 | 差异只是数据 / 文案 / 列数 | 改 `defaultProps` 或属性面板里的 JSON |
 | 需要把多个条目拼成一个业务对象 | 用同一 `groupId` 组合，或做成一个自定义条目 |
+| 需要整页骨架 / 菜单布局模板 | 优先用 `compose()` 组合现有条目（见「组合模板」），不重写一遍菜单 |
 | 现有条目无法表达业务名词、状态或操作 | **必须按下面的规范自定义组件，并在原型里实际使用** |
 | 只是配色 / 圆角等外观差异 | 优先用 `textStyles` / `config` / 页面底色，不新建条目 |
 
@@ -87,12 +89,14 @@ export default {
 8. **可交互子部件**：菜单项、按钮、页签、分页、折叠头等用 `ctrl(kind, label, options)` 标记；
    带跳转的用 `page` / `link`，本地切换用 `act: 'toggle'`。每个 `data-ctrl` 必须有 `data-label`。
 9. **不写外部资源**：图片由元素 `src`（`assets/`）承载；组件内不得引 CDN、字体或远程图片。
+10. **组合优先**：复杂组件（整页骨架、菜单布局、列表页等）由基础条目组合而成，声明 `parts` 并用 `compose()` 复用它们的 `render`，不重画一套看起来像的 UI；只有基础条目本身才直接绘制。
+11. **不输出脚本 / 样式标签 / 外部资源**：`render()` 结果里不能有 `<script>`、`<style>`、内联事件处理器或外链资源（`checkRender` 报 `unsafe-render`）；样式写在元素的 `style` 上，图片由元素 `src`（`assets/`）承载。
 
 ### propSchema 与 defaultProps
 
 - `propSchema` 的每个 `key`（含点路径）都必须能在 `defaultProps` 里取到值，否则属性面板一上手就是空的。
-- 类型只用 `text / number / color / select / boolean / json`；`select` 必须给 `options`。
-- 业务枚举放 `select`，结构化数据（列表、配置）放 `json`，并在 `defaultProps` 里给一份可直接渲染的样例。
+- 类型只用 `text / number / color / select / boolean / json / list / object / tree / page`；`select` 必须给 `options`。
+- 业务枚举放 `select`；固定形状的列表 / 对象 / 树用 `list / object / tree` 生成表单，`json` 只做自由结构兜底，并在 `defaultProps` 里给一份可直接渲染的样例。
 - 属性名用业务语言（`approver` 而不是 `text2`），面板就是需求的一部分。
 
 ### interactive（可选）
@@ -107,6 +111,45 @@ interactive(props, ctx) {
 
 - 画布与 `spec.html` 始终用 `render()`；只有 `prototype-html` 工程优先用 `interactive()`。
 - 原生控件同样要转义、跟随主题、防御畸形 props。
+
+### 组合模板（compose）
+
+「菜单布局」「页面骨架」这类模板应当由现有条目组合而成，而不是把菜单再实现一遍：
+
+```js
+import { compose } from './_helpers.js'
+import sidenav from './sidenav.js'
+import topbar from './topbar.js'
+
+const clone = (def) => JSON.parse(JSON.stringify(def.defaultProps || {}))
+
+export default {
+  id: 'screen-menu-sidebar',
+  kind: 'component',
+  group: '页面模板',
+  name: '侧边菜单布局',
+  size: { w: 1440, h: 900 },
+  defaultProps: { topbar: clone(topbar), sidenav: clone(sidenav) },
+  propSchema: [
+    { key: 'topbar.title', label: '系统名', type: 'text' },
+    { key: 'topbar.items', label: '顶部菜单 JSON', type: 'json' },
+    { key: 'sidenav.items', label: '侧边菜单 JSON', type: 'json' },
+  ],
+  render(props, ctx) {
+    return '<div style="width:100%;height:100%;display:flex;flex-direction:column">' +
+      compose(topbar, props.topbar, ctx, 'topbar') +
+      compose(sidenav, props.sidenav, ctx, 'sidenav') +
+      '</div>'
+  },
+}
+```
+
+- `compose(def, props, ctx, prefix)` 调用子条目的 `render()`，再把它的 `data-prop` 路径改写成 `<prefix>.<原路径>`。
+- 模板的 `defaultProps[prefix]` 保存子条目的默认 props：就地改字写回模板自己的 props，下次渲染又传回子条目。
+- 组合出的菜单 / 页签 / 折叠控件照常进入导出运行时的接线流程，不需要额外处理。
+- 同一个子条目在模板里出现两次时，用不同的 `prefix`：`compose()` 会给 `data-prop` 与 `data-toggle-group` / `data-panel` / `data-ctrl-panel` / `data-close-panel` 加命名空间；其它自定义 DOM id 仍需自己保证唯一。
+- `parts` 指向的 id 必须存在且不能成环：加载阶段会报错，避免 `compose()` 缺块或无限递归。
+- `propSchema` 用带前缀的点路径（如 `sidenav.items`），并在 `defaultProps` 里有对应值。
 
 ### 质量清单
 
@@ -124,12 +167,12 @@ node scripts/spec.mjs component --id comp-approval-card --label 审批流卡片 
 cd ae/spec/20251128/system-mgmt-v1/.editor && npm run check
 ```
 
-生成后刷新编辑器（或点组件库刷新）即可在「本期自定义」分组拖入；同名 id 会覆盖内置条目，
+生成后组件库会自动刷新，即可在「本期自定义」分组拖入；同名 id 会覆盖内置条目，
 适合在保留业务语义的前提下替换内置外观。
 
 ## 模块契约
 
-一个文件 `export default` 一个定义，或 `export default [定义, 定义]` 导出多个：
+一个文件 `export default` 一个定义，或 `export default [定义, 定义]` 导出多个（同文件内同 id 后者覆盖前者；同一层不同文件重复 id 会记为错误）：
 
 ```js
 export default {
@@ -164,7 +207,10 @@ export default {
   - `ctx.width` / `ctx.height`：元素当前尺寸（px），图表据此布局。
   - `ctx.theme`：所在页面底色主题，`'light'` 或 `'dark'`。
   - `ctx.bg`：页面实际底色（CSS 颜色或渐变），需要更细的配色时可探测。
+  - `ctx.elementId`：当前元素 id，用于生成页面内唯一的控件名（单选组 / 表单）；画布与导出传入同一个值。
   - 不支持 `ctx.resolveSrc`：图片一律由元素自身的 `src`（`assets/ 目录`）承载并在导出时内联。
+- `itemLayout`：可选，`row`（默认）或 `column`。声明条目内 `items` 的排列方向，
+  编辑器「按 items 自动生成热区」据此横排或竖排（菜单、列表、时间线用 `column`）。
 
 ### propSchema 字段类型
 
@@ -175,9 +221,35 @@ export default {
 | `color` | 颜色选择 | 颜色值（如 `#3b6ef5`） |
 | `select` | 下拉 | 需给出 `options: []` |
 | `boolean` | 复选框 | 布尔 |
-| `json` | 多行文本 | 数组/对象，如 `data`、`config.colors` |
+| `json` | 多行文本 | 自由结构兜底；能用下面三种结构化类型时不要用它 |
+| `list` | 逐行列表 | `item` 描述每项：标量（如 `{ type: 'text' }`）或 `{ type: 'object', fields: [...] }`；可带 `addLabel` |
+| `object` | 分组表单 | `fields: [...]`，字段 `key` 相对当前对象 |
+| `tree` | 可增删子级的树 | `nodeFields: [...]` 描述每个节点；子级键默认 `children` |
+| `page` | 页面下拉 | 目标是原型页 id；选项来自当前规格的页面清单，空值表示不跳转 |
+
+结构化字段直接编辑 `defaultProps` 里的真实数据，面板逐项生成输入控件（可增删、上下移），
+不再让用户手写一大段 JSON。菜单、页签、表格列、步骤、锚点这类固定形状的数据都应使用结构化类型：
+
+```js
+{
+  key: 'items',
+  label: '菜单项',
+  type: 'list',
+  addLabel: '＋ 添加菜单项',
+  item: {
+    type: 'object',
+    fields: [
+      { key: 'label', label: '名称', type: 'text' },
+      { key: 'page', label: '目标页面', type: 'page' },
+      { key: 'active', label: '选中', type: 'boolean' },
+    ],
+  },
+}
+// 树形菜单：{ key: 'menus', type: 'tree', nodeFields: [{ key: 'label', ... }] }
+```
 
 `key` 支持点路径（如 `config.showGrid`、`items.0.title`），属性面板按路径读写。
+`group` 可选，用来把字段归到属性面板的分组标题下（如「数据」「样式」）。
 在 HTML 组件里，用 `data-prop="<key>"` 标记可编辑文本，编辑器会把它变成 contenteditable；静态页里只是普通文本。
 
 ## 内置辅助
@@ -215,9 +287,11 @@ import { ctrl } from './_helpers.js'
 
 ## 新增一个图表/组件（最小示例）
 
-在 `<工作区>/catalog/` 新建 `my-badge.js`：
+在 `<工作区>/catalog/` 新建 `my-badge.js`（把 `_helpers.js` 一并复制到 `catalog/` 即可复用 `esc`）：
 
 ```js
+import { esc } from './_helpers.js'
+
 export default {
   id: 'comp-my-badge',
   kind: 'component',
@@ -230,7 +304,8 @@ export default {
     { key: 'bg', label: '背景', type: 'color' },
   ],
   render(props) {
-    return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:14px;font-size:12px;background:' + (props.bg || '#e8f0ff') + '">' + String(props.text || '') + '</div>'
+    const p = props && typeof props === 'object' ? props : {}
+    return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:14px;font-size:12px;background:' + esc(p.bg || '#e8f0ff') + '">' + esc(p.text || '') + '</div>'
   },
 }
 ```

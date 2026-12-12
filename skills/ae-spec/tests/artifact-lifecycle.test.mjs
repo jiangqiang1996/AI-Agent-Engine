@@ -132,19 +132,19 @@ test('失败保护：检查不通过时，上一次成功的只读页与原型�
   }
 })
 
-test('旧形态收敛：构建会清掉 dist/docs 副本，但不碰其它产物', async () => {
+test('构建只写自己的产物，不碰 dist 下其它文件', async () => {
   const root = makeTmp()
   try {
     const workspace = workspaceDirs(root, WORK)
     writeWorkspaceSpec(workspace, readySpec())
     assert.equal((await runBuild({ workspace })).ok, true)
 
-    mkdirSync(join(workspace.distDir, 'docs'), { recursive: true })
-    writeFileSync(join(workspace.distDir, 'docs', 'legacy.md'), '旧副本')
+    mkdirSync(join(workspace.distDir, 'extra'), { recursive: true })
+    writeFileSync(join(workspace.distDir, 'extra', 'note.md'), '手写内容')
     writeFileSync(join(workspace.distDir, 'keep.bin'), 'keep')
 
     assert.equal((await runBuild({ workspace })).ok, true)
-    assert.equal(existsSync(join(workspace.distDir, 'docs')), false, 'dist/docs 旧形态应被清理')
+    assert.equal(readFileSync(join(workspace.distDir, 'extra', 'note.md'), 'utf8'), '手写内容', '非本命令产物不应被改动')
     assert.equal(existsSync(join(workspace.distDir, 'keep.bin')), true, '其它产物不应被误删')
   } finally {
     rmSync(root, { recursive: true, force: true })

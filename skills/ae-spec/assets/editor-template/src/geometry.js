@@ -169,6 +169,33 @@ export function findFreeSpot(bounds, obstacles, page, options = {}) {
 }
 
 /**
+ * 方向键微调：整组按同一个位移移动，并把**包围盒**限制在页面内。
+ * 逐个元素夹取会压扁组合的相对间距，因此先算整体可移动范围。
+ * @returns {{id:string,x:number,y:number}[]}
+ */
+export function nudgePatches(elements, dx, dy, page) {
+  const list = (Array.isArray(elements) ? elements : []).filter(Boolean)
+  const box = boundsOf(list)
+  if (!box) return []
+  const pageW = Number(page && page.width) || 0
+  const pageH = Number(page && page.height) || 0
+  const range = (delta, start, size, limit) => {
+    if (!limit) return delta
+    const min = -start
+    const max = Math.max(min, limit - start - size)
+    return Math.min(Math.max(delta, min), max)
+  }
+  const shiftX = Math.round(range(Number(dx) || 0, box.x, box.w, pageW))
+  const shiftY = Math.round(range(Number(dy) || 0, box.y, box.h, pageH))
+  if (!shiftX && !shiftY) return []
+  return list.map((el) => ({
+    id: el.id,
+    x: Math.round((Number(el.x) || 0) + shiftX),
+    y: Math.round((Number(el.y) || 0) + shiftY),
+  }))
+}
+
+/**
  * 把元素按包围盒从 `from` 缩放到 `to`（多选整体缩放）。
  * 每个元素的左上角按比例映射，宽高按比例缩放，最小尺寸兜底。
  * @returns {{id:string,x:number,y:number,w:number,h:number}[]}

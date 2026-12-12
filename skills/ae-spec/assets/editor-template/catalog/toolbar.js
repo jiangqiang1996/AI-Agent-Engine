@@ -1,4 +1,4 @@
-import { esc, num, field, box, ctrl } from './_helpers.js'
+﻿import { esc, num, field, box, ctrl } from './_helpers.js'
 
 /**
  * 工具栏：列表页的「新增 / 修改 / 删除 / 导入 / 导出 / 刷新」按钮条。
@@ -37,7 +37,21 @@ export default {
     align: 'left',
   },
   propSchema: [
-    { key: 'items', label: '按钮 JSON', type: 'json' },
+    {
+      key: 'items',
+      label: '按钮',
+      type: 'list',
+      addLabel: '＋ 添加按钮',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'text', label: '文字', type: 'text' },
+          { key: 'tone', label: '风格', type: 'select', options: ['primary', 'default', 'danger', 'ghost'] },
+          { key: 'icon', label: '图标', type: 'text' },
+          { key: 'page', label: '目标页面', type: 'page' },
+        ],
+      },
+    },
     { key: 'align', label: '对齐', type: 'select', options: ['left', 'center', 'right'] },
   ],
   render(props, ctx) {

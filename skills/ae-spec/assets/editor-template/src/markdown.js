@@ -7,7 +7,7 @@
  *   Mermaid 图（flowchart / sequenceDiagram / stateDiagram / pie 的离线子集渲染）。
  *
  * 安全约定：**不直通原始 HTML**，所有文本先转义，链接只允许 http(s)/mailto/#，
- * 图片只允许 http(s)/data:image 与工作区相对路径；越界路径在渲染时直接退化为说明文字。
+ * 图片只允许 data:image 与工作区 `assets/` 下的相对路径；越界路径在渲染时直接退化为说明文字。
  * 导出页因此不会执行文档里的脚本，也不会读取工作区外的文件。
  */
 
@@ -27,58 +27,119 @@ function safeLink(url) {
 function safeImage(url) {
   const text = String(url || '').trim()
   if (!text) return ''
-  if (/^https?:\/\//i.test(text) || /^data:image\//i.test(text)) return text
-  if (/^[A-Za-z]:[\\/]/.test(text) || text.startsWith('/')) return ''
-  if (text.split(/[\\/]/).includes('..')) return ''
-  if (/^\.{1,2}\//.test(text) || /^[\w.@~%+-][\w./@~%+-]*$/.test(text)) return text
-  return ''
+  // 导出物必须离线自包含：只允许内嵌图片与工作区 assets/ 下的相对路径
+  if (/^data:image\//i.test(text)) return text
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('//')) return ''
+  // 绝对路径、盘符、UNC 与目录穿越都不允许
+  if (/^[\\/]/.test(text) || /^[A-Za-z]:[\\/]/.test(text)) return ''
+  const parts = text.replace(/\\/g, '/').split('/')
+  if (parts.some((part) => part === '..')) return ''
+  if (parts[0] !== 'assets') return ''
+  return text
 }
 
-/** 扫描 Markdown 链接/图片，支持 URL 里带平衡括号；生成的 HTML 先占位，避免被后续转义 */
+/**
+ * 解析 `[文字](地址)` / `![说明](地址 "标题")`，支持地址里带平衡括号。
+ * 渲染、图片收集与图片替换共用这一个解析器，避免三处对「什么算图片」判断不一致。
+ * @returns {{isImage:boolean,label:string,url:string,title:string,start:number,end:number}|null}
+ */
+export function parseMarkdownTarget(source, index) {
+  const text = String(source == null ? '' : source)
+  const at = Number(index) || 0
+  const isImage = text[at] === '!' && text[at + 1] === '['
+  const open = isImage ? at + 1 : at
+  if (text[open] !== '[') return null
+  const close = text.indexOf(']', open + 1)
+  if (close < 0 || text[close + 1] !== '(') return null
+  let depth = 1
+  let cursor = close + 2
+  while (cursor < text.length && depth > 0) {
+    if (text[cursor] === '(') depth += 1
+    else if (text[cursor] === ')') depth -= 1
+    cursor += 1
+  }
+  if (depth !== 0) return null
+  const label = text.slice(open + 1, close)
+  const raw = text.slice(close + 2, cursor - 1).trim()
+  const titled = /(\s+(?:"[^"]*"|'[^']*'))\s*$/.exec(raw)
+  const title = titled ? titled[1].trim() : ''
+  const url = titled ? raw.slice(0, titled.index).trim() : raw
+  return { isImage, label, url, title, start: at, end: cursor }
+}
+
+/**
+ * 把围栏代码块与行内代码替换成等长空格：扫描图片 / 链接时保持原文下标，
+ * 但不会把代码示例里的 `![x](y)` 当成真实图片（与渲染器的处理顺序一致）。
+ */
+function maskCode(source) {
+  const text = String(source == null ? '' : source)
+  let out = ''
+  let index = 0
+  let fence = ''
+  while (index < text.length) {
+    const lineEnd = text.indexOf('\n', index)
+    const end = lineEnd < 0 ? text.length : lineEnd + 1
+    const line = text.slice(index, end)
+    const trimmed = line.trimStart()
+    if (fence) {
+      out += ' '.repeat(line.length)
+      if (trimmed.startsWith(fence)) fence = ''
+    } else if (/^(```|~~~)\s*[\w-]*\s*$/.test(trimmed)) {
+      fence = trimmed.slice(0, 3)
+      out += ' '.repeat(line.length)
+    } else {
+      out += line.replace(/`[^`\n]+`/g, (code) => ' '.repeat(code.length))
+    }
+    index = end
+  }
+  return out
+}
+
+/** 扫描 Markdown 里的图片目标（与渲染共用同一解析器，跳过代码块 / 行内代码） */
+export function scanMarkdownImages(markdown, visit) {
+  const source = String(markdown == null ? '' : markdown)
+  const masked = maskCode(source)
+  const callback = typeof visit === 'function' ? visit : () => {}
+  let index = 0
+  while (index < source.length) {
+    const probe = parseMarkdownTarget(masked, index)
+    if (!probe) {
+      index += 1
+      continue
+    }
+    if (probe.isImage) {
+      const target = parseMarkdownTarget(source, index)
+      if (target) callback(target)
+    }
+    index = probe.end
+  }
+}
+
+/** 扫描 Markdown 链接/图片；生成的 HTML 先占位，避免被后续转义 */
 function stashLinks(source, stash, resolveImage) {
   let out = ''
   let index = 0
   while (index < source.length) {
-    const isImage = source[index] === '!' && source[index + 1] === '['
-    const open = isImage ? index + 1 : index
-    if (source[open] !== '[') {
+    const target = parseMarkdownTarget(source, index)
+    if (!target) {
       out += source[index]
       index += 1
       continue
     }
-    const close = source.indexOf(']', open + 1)
-    if (close < 0 || source[close + 1] !== '(') {
-      out += source[index]
-      index += 1
-      continue
-    }
-    let depth = 1
-    let cursor = close + 2
-    while (cursor < source.length && depth > 0) {
-      if (source[cursor] === '(') depth += 1
-      else if (source[cursor] === ')') depth -= 1
-      cursor += 1
-    }
-    if (depth !== 0) {
-      out += source[index]
-      index += 1
-      continue
-    }
-    const label = source.slice(open + 1, close)
-    const raw = source.slice(close + 2, cursor - 1).trim()
-    const url = raw.replace(/\s+"[^"]*"$/, '')
-    if (isImage) {
-      const safe = safeImage(url)
-      out += safe
-        ? stash(`<img class="md-img" src="${escapeHtml(resolveImage(safe) || safe)}" alt="${escapeHtml(label)}">`)
-        : escapeHtml(label)
+    if (target.isImage) {
+      const safe = safeImage(target.url)
+      // resolveImage 返回空串表示「这个地址不该渲染」（如编辑器无法提供的非工作区图片）
+      const resolved = safe ? resolveImage(safe) : ''
+      out += resolved
+        ? stash(`<img class="md-img" src="${escapeHtml(resolved)}" alt="${escapeHtml(target.label)}">`)
+        : escapeHtml(target.label)
     } else {
-      const safe = safeLink(url)
+      const safe = safeLink(target.url)
       out += safe
-        ? stash(`<a href="${escapeHtml(safe)}" rel="noreferrer">${escapeHtml(label)}</a>`)
-        : escapeHtml(label)
+        ? stash(`<a href="${escapeHtml(safe)}" rel="noreferrer">${escapeHtml(target.label)}</a>`)
+        : escapeHtml(target.label)
     }
-    index = cursor
+    index = target.end
   }
   return out
 }
@@ -326,12 +387,11 @@ function renderSequenceDiagram(source) {
   const width = left * 2 + lane * actors.length
   let y = top + boxH + 34
   const centers = new Map(actors.map((actor, index) => [actor.id, left + lane / 2 + index * lane]))
-  const actorSvg = actors.map((actor, index) => {
+  const actorSvg = actors.map((actor) => {
     const cx = centers.get(actor.id)
     return '<rect x="' + (cx - boxW / 2) + '" y="' + top + '" width="' + boxW + '" height="' + boxH + '" rx="8" fill="#f5f7ff" stroke="#3b6ef5" stroke-width="1.5"/>'
       + '<text x="' + cx + '" y="' + (top + boxH / 2 + 5) + '" font-size="13" text-anchor="middle" fill="#1f2430">' + escapeHtml(actor.label) + '</text>'
       + '<line x1="' + cx + '" y1="' + (top + boxH) + '" x2="' + cx + '" y2="__BOTTOM__" stroke="#cbd5e1" stroke-dasharray="4 4"/>'
-      + (index === actors.length - 1 ? '' : '')
   }).join('')
   const body = []
   for (const token of tokens) {
@@ -663,25 +723,26 @@ export function renderMarkdown(markdown, options = {}) {
   return out.join('\n')
 }
 
-/** 提取 Markdown 中引用的图片地址（去重） */
+/** 提取 Markdown 中引用的图片地址（去重，跳过 data URL） */
 export function collectMarkdownImages(markdown) {
   const sources = []
-  const pattern = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
-  let match = pattern.exec(String(markdown == null ? '' : markdown))
-  while (match) {
-    if (!/^data:/i.test(match[1])) sources.push(match[1])
-    match = pattern.exec(markdown)
-  }
+  scanMarkdownImages(markdown, (image) => {
+    if (!/^data:/i.test(image.url)) sources.push(image.url)
+  })
   return [...new Set(sources)]
 }
 
 /** 把 Markdown 里的图片地址按 mapper 替换（用于导出时内联为 data URL） */
 export function mapMarkdownImages(markdown, mapper) {
-  return String(markdown == null ? '' : markdown).replace(
-    /!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g,
-    (match, alt, src, title) => {
-      const next = mapper(src)
-      return `![${alt}](${next}${title || ''})`
-    },
-  )
+  const source = String(markdown == null ? '' : markdown)
+  const resolve = typeof mapper === 'function' ? mapper : (src) => src
+  let out = ''
+  let last = 0
+  scanMarkdownImages(source, (image) => {
+    out += source.slice(last, image.start)
+    const next = resolve(image.url)
+    out += `![${image.label}](${next}${image.title ? ` ${image.title}` : ''})`
+    last = image.end
+  })
+  return out + source.slice(last)
 }

@@ -135,26 +135,29 @@ test('索引页：呈现方式标签、分辨率、起始页标记齐全，页�
   assert.ok(index.includes('pages/list.html'))
 })
 
-test('渲染原型栏：页签带 id、文字转义、可选按钮按需出现、空原型也安全', () => {
-  const bar = renderProtoBar([{ id: 'p1', name: '首页' }, { id: 'p2', name: 'A & <B>' }], {
-    indexHref: '../index.html',
-    fullscreenButton: true,
-  })
+test('渲染原型栏：页签带 id、文字转义、空原型也安全', () => {
+  const bar = renderProtoBar([{ id: 'p1', name: '首页' }, { id: 'p2', name: 'A & <B>' }])
   assert.match(bar, /data-goto="p1"/)
   assert.match(bar, /data-goto="p2"/)
   assert.ok(bar.includes('A &amp; &lt;B&gt;'))
-  assert.ok(bar.includes('href="../index.html"'))
-  assert.ok(bar.includes('id="btn-fullscreen"'))
   assert.ok(bar.includes('2 页'))
   assert.ok(bar.includes('data-proto-back'))
   assert.ok(bar.includes('data-proto-reset'))
+  assert.ok(bar.includes('data-proto-fs-exit'))
 
-  const plain = renderProtoBar([{ id: 'p1', name: '首页' }])
-  assert.ok(!plain.includes('btn-fullscreen'))
-  assert.ok(!plain.includes('页面索引'))
   const empty = renderProtoBar([])
   assert.ok(empty.includes('0 页'))
   assert.ok(!empty.includes('proto-tab"'))
+})
+
+test('原型页只保留页面本身：不带原型查看器的页签 / 返回 / 重置 / 页面索引 / 全屏工具栏', () => {
+  const project = buildPrototypeProject({ spec: fourPageSpec(), workspace: {} })
+  for (const page of pagesOf(project)) {
+    const html = contentOf(project, `pages/${page.file}`)
+    for (const chrome of ['proto-bar', 'data-proto-back', 'data-proto-reset', '页面索引', '全屏预览']) {
+      assert.ok(!html.includes(chrome), `${page.file} 不应包含原型查看器工具栏（${chrome}）`)
+    }
+  }
 })
 
 test('工程 zip 与磁盘文件一一对应：条目名都在 prototype-html/ 下且顺序一致', async () => {

@@ -51,6 +51,9 @@ test('需求名规范化：Unicode 保留、非法字符替换、保留设备名
   assert.equal(normalizeWorkspaceName('系统管理 v1'), '系统管理-v1')
   assert.equal(normalizeWorkspaceName('  a/b\\c:d*e?f|g  '), 'a-b-c-d-e-f-g')
   assert.equal(normalizeWorkspaceName('..hidden..'), 'hidden')
+  // 截断后不能留下尾部标点（Windows 目录名不允许以点 / 空格结尾）
+  assert.equal(normalizeWorkspaceName(`${'a'.repeat(63)}-b`), 'a'.repeat(63))
+  assert.equal(normalizeWorkspaceName(`${'a'.repeat(63)}.b`), 'a'.repeat(63))
   assert.equal(normalizeWorkspaceName('CON'), 'con-req', 'Windows 保留设备名不能直接做目录')
   assert.equal(normalizeWorkspaceName('lpt9'), 'lpt9-req')
   assert.equal(normalizeWorkspaceName(''), 'spec')
@@ -83,7 +86,7 @@ test('工作区目录：slug 必填且小写连字符，缺省日期取当天', 
   assert.equal(dirs.assetsDir, join(dirs.dir, 'assets'))
   assert.equal(dirs.catalogDir, join(dirs.dir, 'catalog'))
   assert.equal(dirs.distDir, join(dirs.dir, 'dist'))
-  assert.equal(dirs.tmpDir, join(dirs.dir, 'tmp'))
+
   const today = workspaceDirs(root, { slug: 'spec', name: 'x' })
   assert.equal(today.date, todayStamp())
 })
@@ -149,6 +152,7 @@ test('读取工作区：spec.json 缺失给空骨架；坏 JSON / 非对象直�
     const ws = workspaceDirs(root, WORK)
     const empty = readWorkspaceSpec(ws, makeSkeleton)
     assert.equal(empty.spec.sections.length, 1)
+    assert.equal(empty.missingSpec, true, '缺 spec.json 时 check / build 要能阻断')
     assert.match(empty.warnings[0], /未找到/)
 
     mkdirSync(ws.dir, { recursive: true })
@@ -232,7 +236,7 @@ test('CLI catalog：无工作区时打印内置目录清单', () => {
   try {
     const result = runCli(['catalog'], root)
     assert.equal(result.status, 0)
-    assert.match(result.stdout, /目录条目 102 个（内置 \+ 本期）/)
+    assert.match(result.stdout, /目录条目 106 个（内置 \+ 本期）/)
     assert.match(result.stdout, /comp-button/)
     assert.match(result.stdout, /comp-transfer/)
     assert.match(result.stdout, /comp-anchor/)

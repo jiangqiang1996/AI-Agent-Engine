@@ -75,7 +75,7 @@ test('步骤条：垂直方向、错误态与描述都渲染', () => {
   assert.match(vertical, /min-height:28px/, '垂直步骤应该有连接线')
 })
 
-test('地图：区域跳转、内嵌下钻、标题、热力配色与返回上级模板', () => {
+test('地图：区域跳转、内嵌下钻、标题、热力配色与返回按钮初始隐藏', () => {
   const china = render('chart-map', {
     title: '区域分布',
     style: 'heat',
@@ -90,11 +90,19 @@ test('地图：区域跳转、内嵌下钻、标题、热力配色与返回上�
   assert.match(china, /map-drill-back/)
 
   const province = render('chart-map', { map: 'guangdong', style: 'single', colors: ['#f00', '#0f0'], showLabels: false })
-  assert.match(province, /data-map-template="__back"/, '省级地图应能返回全国')
+  assert.match(province, /map-drill-back[^>]*hidden/, '初始没有下钻记录时返回按钮隐藏')
+  assert.ok(!province.includes('data-map-template="__back"'), '不再预置上级地图模板：返回由运行时栈完成')
   assert.ok(!province.includes('<text'), 'showLabels=false 时不画区域名')
 
   const palette = render('chart-map', { colors: ['#111111', '#222222'] })
   assert.match(palette, /fill="#111111"/)
+
+  const injected = render('chart-map', {
+    colors: ['"><img src=x onerror=alert(1)>'],
+    accent: 'red;background:url(https://x)',
+  })
+  assert.ok(!injected.includes('<img src=x onerror='), '色板不能逃出属性')
+  assert.ok(!injected.includes('url(https://x)'), '主色不能带外部请求')
 })
 
 test('表单区块：密码 / 日期 / 附件 / 开关 / 单选 / 多选 / 文本域 / 下拉', () => {

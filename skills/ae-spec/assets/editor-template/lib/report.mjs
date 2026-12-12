@@ -27,13 +27,17 @@ export function formatCheckReport(result) {
     lines.push(`    · [${problem.kind}] ${problem.detail}`)
   }
   lines.push(`  阻断问题   ${result.hardConsistency.length} 个`)
-  lines.push(`  缺失图片   ${result.missingImages.length} 个`)
-  for (const src of result.missingImages.slice(0, 10)) {
-    lines.push(`    · ${src}`)
+  lines.push(`  图片问题   ${result.imageProblems.length} 个`)
+  for (const item of result.imageProblems.slice(0, 10)) {
+    lines.push(`    · ${item.src}${item.reason ? `（${item.reason}）` : ''}`)
   }
   lines.push(`  缺失文档   ${result.missingDocs.length} 个`)
   for (const doc of result.missingDocs.slice(0, 10)) {
-    lines.push(`    · ${doc.file}`)
+    const reason = doc.reason === 'outside' ? '（越界）' : doc.reason === 'not-file' ? '（不是文件）' : ''
+    lines.push(`    · ${doc.file}${reason}`)
+  }
+  if (result.missingSpec) {
+    lines.push('  缺失目录   spec.json 不存在（先在需求工作区运行 editor 命令）')
   }
   return lines.join('\n')
 }
@@ -54,7 +58,6 @@ export function formatPrototypeReport(result) {
     `  页面       ${result.pages} 页`,
     `  文件       ${result.entries.length} 个`,
     `  图片       ${result.images} 张`,
-    `  下载包     ${result.zipName}`,
   ].join('\n')
 }
 

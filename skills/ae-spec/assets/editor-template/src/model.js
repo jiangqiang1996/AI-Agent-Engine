@@ -27,7 +27,8 @@ export function getByPath(obj, path) {
 /** 在整份规格里按元素 id 查找（跨页面） */
 export function findElement(spec, id) {
   for (const page of spec?.prototype?.pages || []) {
-    const found = (page.elements || []).find((el) => el.id === id)
+    const list = Array.isArray(page?.elements) ? page.elements : []
+    const found = list.find((el) => el && el.id === id)
     if (found) return found
   }
   return null
@@ -36,6 +37,42 @@ export function findElement(spec, id) {
 /** 生成唯一 id */
 export function newId(prefix = 'el') {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+/**
+ * propSchema 字段的默认值：结构化编辑器「添加一项」时用它生成初始数据。
+ * 字段可用 `default` 显式覆盖。
+ */
+export function defaultForSchema(schema) {
+  const s = schema && typeof schema === 'object' ? schema : {}
+  if (s.default !== undefined) return JSON.parse(JSON.stringify(s.default))
+  switch (s.type) {
+    case 'boolean':
+      return false
+    case 'number':
+      return 0
+    case 'color':
+      return '#3b6ef5'
+    case 'select':
+      return Array.isArray(s.options) && s.options.length ? s.options[0] : ''
+    case 'object': {
+      const value = {}
+      for (const field of Array.isArray(s.fields) ? s.fields : []) {
+        if (!field || !field.key) continue
+        setByPath(value, field.key, defaultForSchema(field))
+      }
+      return value
+    }
+    case 'list':
+    case 'tree':
+      return []
+    case 'page':
+      return ''
+    case 'json':
+      return {}
+    default:
+      return ''
+  }
 }
 
 export function clamp(value, min, max) {

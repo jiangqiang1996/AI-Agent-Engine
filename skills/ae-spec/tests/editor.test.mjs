@@ -72,6 +72,7 @@ test('Vue 编辑项目模板齐全，且不残留 React 痕迹', () => {
     'src/components/FlowPanel.vue',
     'src/components/LayerList.vue',
     'src/components/PreviewOverlay.vue',
+    'src/components/PropField.vue',
     'src/components/PropertyPanel.vue',
     'src/components/ShortcutHelp.vue',
     'src/components/ToolBar.vue',
@@ -118,10 +119,12 @@ test('vite 配置注册 Vue 插件，本地 API 覆盖加载 / 保存 / 目录 /
   assert.match(config, /from '@vitejs\/plugin-vue'/)
   assert.match(config, /plugins:\s*\[vue\(\),/)
   assert.ok(!/plugin-react/.test(config))
-  for (const route of ['/api/load', '/api/save', '/api/catalog', '/api/upload', '/api/asset/', '/api/component', '/api/export-bundle', '/api/preview']) {
+  for (const route of ['/api/load', '/api/save', '/api/catalog', '/api/upload', '/api/asset/', '/api/component', '/api/export-bundle', '/api/export-prototype', '/api/preview']) {
     assert.ok(config.includes(route), `缺少路由 ${route}`)
   }
   assert.ok(!config.includes("path === '/api/file'"), '图片只走工作区 assets 路由，不再暴露任意项目文件')
+  assert.match(config, /safeAssetPath/, '素材路径按段校验，允许中文 / 空格 / 子目录')
+  assert.ok(!config.includes('^[A-Za-z0-9._-]+$'), '素材名不能退回只允许 ASCII')
   assert.match(config, /readWorkspaceSpec/)
   assert.match(config, /writeWorkspaceSpec/)
   assert.match(config, /assets\/\$\{finalName\}/, '上传后 src 必须是工作区相对路径')
@@ -233,7 +236,7 @@ test('拖拽放置、就地改字、移动缩放与三种导出都在模板中�
   assert.match(stage, /@drop="onDrop"/)
 
   const element = read('src/components/CanvasElement.vue')
-  assert.match(element, /contentEditable = 'true'/)
+  assert.match(element, /contentEditable = props\.locked \? 'false' : 'true'/)
   assert.match(element, /emit\('field-commit'/)
   assert.match(element, /resize-handle/)
   assert.match(element, /v-html="html"/)
@@ -282,6 +285,7 @@ test('工具栏按视图分流：文档视图不显示页面与画布专属操�
   assert.match(toolbar, /PAGE_PRESENTS/)
   assert.match(toolbar, /PAGE_BACKGROUNDS/)
   assert.match(toolbar, /PAGE_PRESETS/)
+  assert.match(toolbar, /emit\('size-change'/, '分辨率可自定义，不只预设')
   assert.match(toolbar, /emit\('preview'\)/)
   assert.match(toolbar, /emit\('export-bundle'\)/)
   assert.match(toolbar, /emit\('save'\)/)
@@ -289,6 +293,7 @@ test('工具栏按视图分流：文档视图不显示页面与画布专属操�
   assert.match(toolbar, /emit\('redo'\)/)
   assert.match(toolbar, /toggle-help/)
   assert.ok(!toolbar.includes('__custom" :value'), '不再保留点了没反应的自定义底色选项')
+  assert.ok(toolbar.includes("@change=\"$event.target.value !== '__custom'"), '自定义底色下也能切回预设')
 })
 
 test('导出预览复用构建渲染链，不另写一套实现', () => {
@@ -306,8 +311,11 @@ test('导出预览复用构建渲染链，不另写一套实现', () => {
   const app = read('src/App.vue')
   assert.match(app, /PreviewOverlay/)
   assert.match(app, /usePreview/)
+  assert.match(app, /if \(previewOpen\.value\)/, '预览浮层打开时快捷键不能落到后面的画布')
+  assert.match(app, /async function exportBundle\(\)/, '导出前必须先把内存改动落盘')
+  assert.match(app, /@export-bundle="exportBundle"/)
   assert.match(app, /@preview="openPreview"/)
-  assert.match(app, /@export="exportFromPreview"/, '预览里的导出接回交付包动作')
+  assert.match(app, /@export="exportBundle"/, '预览里的导出接回交付包动作')
   assert.match(app, /exporter\.exportBundle/, '预览导出复用同一个打包入口')
 })
 
@@ -326,7 +334,8 @@ test('文档编辑：Markdown 正文可写、可预览、可插入模板', () =>
   assert.match(doc, /renderMarkdown/)
   assert.match(doc, /mode === 'preview'/)
   assert.match(doc, /DOC_SNIPPETS/)
-  assert.match(doc, /\/api\/asset\//, '预览图片只走工作区素材路由')
+  assert.match(doc, /assetUrl/, '预览图片与编辑器共用工作区素材路由')
+  assert.match(read('src/catalog.js'), /\/api\/asset\//, '素材地址只在 catalog.js 里拼一次')
   assert.match(doc, /@scroll="syncFromMarkdown"/, '编辑区滚动应驱动同步')
   assert.match(doc, /@scroll="syncFromPreview"/, '预览区滚动应驱动同步')
   assert.match(doc, /scrollTop \/ sourceMax/, '分栏同步按滚动比例对齐，而非绝对像素')
@@ -465,9 +474,13 @@ test('页面增删改与 JSON 输入防串值', () => {
   assert.match(app, /function setPresent/)
   assert.match(app, /function setBg/)
   assert.match(app, /function setResolution/)
+  assert.match(app, /function changeGeometry/)
+  assert.match(app, /MIN_SIZE/, '手填几何也要走最小尺寸 / 页面边界')
   const panel = read('src/components/PropertyPanel.vue')
-  assert.match(panel, /jsonDrafts/)
-  assert.match(panel, /invalid/)
+  assert.match(panel, /PropField/)
+  const fieldEditor = read('src/components/PropField.vue')
+  assert.match(fieldEditor, /jsonDraft/)
+  assert.match(fieldEditor, /invalid/)
 })
 
 test('删除锚点时同步删除批注，不留孤立批注', () => {
@@ -476,4 +489,13 @@ test('删除锚点时同步删除批注，不留孤立批注', () => {
   assert.match(app, /pageTargetIds/)
   const spec = read('src/composables/useSpec.js')
   assert.match(spec, /pruneAnnotations/)
+})
+
+test('编辑安全：未保存离开有提示，并发保存等到内容真正落盘', () => {
+  const app = read('src/App.vue')
+  assert.match(app, /beforeunload/)
+  assert.match(app, /onBeforeUnload/)
+  const spec = read('src/composables/useSpec.js')
+  assert.match(spec, /savedRevision/)
+  assert.match(spec, /while \(savedRevision < revision\)/)
 })

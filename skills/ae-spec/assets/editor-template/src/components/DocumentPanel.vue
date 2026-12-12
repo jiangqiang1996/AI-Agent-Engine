@@ -8,6 +8,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { DOC_SNIPPETS, detectVisualTerms, insertSnippet, markdownWordCount, sectionTitleOf } from '../document.js'
 import { renderMarkdown } from '../markdown.js'
+import { assetUrl } from '../catalog.js'
 
 const props = defineProps({
   sections: { type: Array, default: () => [] },
@@ -30,8 +31,11 @@ const previewRef = ref(null)
 /** 分栏同步：记录程序化滚动到的位置，回声中忽略，避免两栏互相触发 */
 let syncedScroll = null
 
+const safeSections = computed(() => (Array.isArray(props.sections) ? props.sections : [])
+  .filter((section) => section && typeof section === 'object' && !Array.isArray(section)))
+
 const currentSection = computed(
-  () => props.sections.find((section) => section.id === props.selectedSectionId) || props.sections[0] || null,
+  () => safeSections.value.find((section) => section.id === props.selectedSectionId) || safeSections.value[0] || null,
 )
 
 const markdown = computed(() => (currentSection.value ? String(currentSection.value.markdown || '') : ''))
@@ -63,7 +67,11 @@ const linkablePages = computed(() => {
 
 const previewHtml = computed(() =>
   renderMarkdown(markdown.value, {
-    resolveImage: (src) => (src.startsWith('assets/') ? `/api/asset/${encodeURIComponent(src.slice('assets/'.length))}` : ''),
+    resolveImage: (src) => {
+      // 与编辑器加载图片的规则一致：data URL 直接用，工作区素材走本地 API，其它地址不渲染
+      if (/^data:/i.test(src)) return src
+      return assetUrl(src)
+    },
   }),
 )
 
@@ -136,12 +144,12 @@ watch(mode, async (value) => {
   <section class="doc-panel">
     <aside class="doc-outline">
       <div class="doc-outline-head">
-        文档章节<span class="count">{{ sections.length }}</span>
+        文档章节<span class="count">{{ safeSections.length }}</span>
         <button title="新增章节" @click="emit('add-section')">＋</button>
       </div>
       <div class="doc-sections">
         <button
-          v-for="section in sections"
+          v-for="section in safeSections"
           :key="section.id"
           :class="['doc-section-row', { active: currentSection && currentSection.id === section.id }]"
           @click="emit('select-section', section.id)"
@@ -152,7 +160,7 @@ watch(mode, async (value) => {
           </span>
           <span class="doc-section-count">{{ markdownWordCount(section.markdown) }} 字</span>
         </button>
-        <p v-if="!sections.length" class="doc-empty">还没有章节，点上方「＋」新增。</p>
+        <p v-if="!safeSections.length" class="doc-empty">还没有章节，点上方「＋」新增。</p>
       </div>
     </aside>
 

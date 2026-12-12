@@ -56,6 +56,13 @@ function reply(annotation) {
   emit('reply', annotation.id, text)
   replyDrafts.value = { ...replyDrafts.value, [annotation.id]: '' }
 }
+
+/** 畸形回复不能让面板崩溃：只展示对象条目 */
+function repliesOf(item) {
+  return Array.isArray(item && item.replies)
+    ? item.replies.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry))
+    : []
+}
 </script>
 
 <template>
@@ -128,8 +135,8 @@ function reply(annotation) {
           @input="emit('update', item.id, { text: $event.target.value })"
         />
 
-        <ul v-if="(item.replies || []).length" class="anno-replies">
-          <li v-for="r in item.replies" :key="r.id">
+        <ul v-if="repliesOf(item).length" class="anno-replies">
+          <li v-for="(r, index) in repliesOf(item)" :key="r.id || index">
             <span class="anno-reply-meta">{{ r.author || '匿名' }} · {{ (r.createdAt || '').slice(0, 16).replace('T', ' ') }}</span>
             {{ r.text }}
           </li>

@@ -1,10 +1,10 @@
 ---
 name: ae-spec
 description: 把需求、追问结论或粗略描述变成可在浏览器实时编辑的需求规格：文档一章一份 Markdown（目录存 spec.json），Vue 3 设计画布拖拽组件、就地改字、多页面原型与跳转、规则标注与批注，导出可双击离线打开的自包含 HTML、多页面 HTML 原型工程与 PNG/SVG 设计图。适用于：需求规格、需求文档、需求画布、可编辑需求页、原型画布、多页面原型、页面跳转、交互原型、拖拽组件、就地编辑、移动端/大屏分辨率、图表、页面规则标注、页面批注、批注闭环、spec.json、Markdown 文档、Mermaid 图、导出 HTML、导出 PNG/SVG、导出原型工程、多页面 HTML 原型工程。触发词：requirement spec、spec document、spec canvas、multi-page prototype、page navigation、editable requirement page、drag and drop components、inline text editing、interactive HTML prototype、prototype project export、Markdown documents、Mermaid diagram、design image export、npm run dev。
-compatibility: 需要 Node.js 20+ 与 npm 10+：每个需求工作区自带一份可运行的 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 与多页面原型工程都自包含，双击即可离线打开。
+compatibility: 需要 Node.js 20.19+ 或 22.12+（Vite 7 的下限）与 npm 10+：每个需求工作区自带一份可运行的 npm 项目（Vue 3 + Vite + 自建 DOM 设计画布）；检查、构建、打包脚本只用 Node 标准库、零外部依赖；导出的 spec.html 与多页面原型工程都自包含，双击即可离线打开。
 metadata:
   author: ae-skills
-  version: 3.4.0
+  version: 3.6.0
   ae-group: 需求与设计
 ---
 
@@ -58,7 +58,7 @@ metadata:
       spec.json                     目录：meta + 章节清单 + 原型 + 批注（不内嵌正文）
       docs/<章节>.md                文档正文真源，一章一份
       assets/                       图片素材（文档与原型都用工作区相对路径引用）
-      catalog/*.js                  本期自定义组件（同名 id 覆盖内置层）
+      catalog/                      本期自定义组件（*.js，同名 id 覆盖内置层；目录内 package.json 固定 ESM）
       dist/spec.html                自包含只读页（原型 + 文档 + 批注 + 图片全部内嵌）
       dist/spec.json                导出目录（与 spec.json 同构，不含正文）
       dist/<标题>-<日期>.zip        交付包（spec.html + spec.json + docs/ + assets/ + catalog/ + README）
@@ -102,7 +102,7 @@ npm run dev      # 打开 http://127.0.0.1:5173
 - 顶部「原型 / 文档」切换：原型写回 `spec.json`，文档正文写回 `docs/*.md`。
 - 编辑停止约 600ms 自动保存；顶部「保存」立即写盘。
 - 顶部「预览导出」用当前内存内容渲染交付页（不写产物、从当前页起步），在浮层里直接交互；
-  原型内的菜单 / 页签 / 按钮统一可点：组件声明的跳转 > 热区 > 按页面名匹配 > 本地切换 / 可见提示。
+  原型内的菜单 / 页签 / 按钮统一可点：组件声明的跳转 / 热区 > 元素自身 link > 本地切换 > 按页面名匹配 > 可见提示。
 - 操作细节（快捷键、组合、热区、批注、草图导出）见 `references/editor-guide.md`。
 
 ### 阶段 3：画原型、写文档、落批注
@@ -127,8 +127,10 @@ cd ae/spec/<date>/<需求名>/.editor
 npm run check
 ```
 
-- 检查：目录部件可渲染且非空、无未知部件、图片存在且位于工作区内、元素与热区不越界、跳转目标存在、
-  同页文字元素互不重叠（避免文字遮挡）、章节/页面坏引用、批注锚点存在、页面缺规则提醒、文档/原型互补提醒。
+- 检查：目录部件可渲染且非空、无未知部件 / 未知元素类型、图片存在且位于工作区内、元素与热区不越界、
+  跳转目标存在、页面呈现方式合法、
+  同页文字元素互不重叠（避免文字遮挡）、锚点 id 缺失 / 重复（章节、页面、元素共用一套 id 空间）、
+  章节/页面坏引用、批注锚点与字段合法（枚举 / id / 回复结构）、页面缺规则提醒、文档/原型互补提醒。
 - **不写任何文件**，因此「画完先检查」不会违反任何导出规则；有问题按清单修复后重跑。
 
 ### 阶段 5：构建与交付
@@ -176,7 +178,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 
 1. **单一产物根**：内容与它的编辑器都只写 `<项目根>/ae/spec/<date>/<name>/`；不存在项目级共享编辑器。
 2. **编辑器随需求演进**：`.editor/` 是需求目录内的可运行 npm 项目，自带 `lib/`（检查 / 构建 / 打包 / 模型）、`catalog/`（内置目录）、`src/`、`tools/`；
-   新需求默认从最近一个需求的副本继承，复制时跳过 `node_modules/`、`dist/`、`.vite/`，到新目录重新 `npm install`；
+   新需求默认从最近一个需求的副本继承，复制时跳过 `node_modules/`、`dist/`、`.vite/`、`.git/`，到新目录重新 `npm install`；
    每个副本独立演进，不回写其它需求；运行时不依赖技能目录，产物里不出现任何本机绝对路径。
 3. **单一实现**：技能脚本 `scripts/spec.mjs` 与编辑器 `tools/*.mjs` 共用 `assets/editor-template/lib/`，不重复实现检查/构建/打印；编辑器内预览同样走 `lib/static.mjs`，与 `npm run build` 同一渲染链。
 4. **文档与原型分离**：`sections` 与 `prototype.pages[].elements` 分属不同空间；正文只在 `docs/*.md`，`spec.json` 只存目录。
@@ -207,6 +209,8 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
     自定义组件与内置条目同契约（可渲染、可检查、可导出），不得只生成文件不用，也不得用不相干组件硬凑。
 21. **交互单一真源**：元素 `link` 与热区 `link` 是跳转的唯一真源；流程面板、连线模式、预览与导出运行时都从它派生。
     转场只使用 `LINK_TRANSITIONS` 登记值，非法值直接丢弃；隐藏元素不导出，锁定元素只在编辑态生效。
+22. **组合与结构化配置**：复杂组件由基础目录条目组合而成（声明 `parts`、用 `compose()` 复用子条目渲染），不手绘仿制品；
+    属性面板按 `propSchema` 生成表单，固定形状的数据用 `list / object / tree` 逐项编辑，`json` 只作自由结构兜底。
 
 ## 输出位置约束
 
@@ -232,7 +236,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 | `<工作区>/.editor/` | 需求级编辑器（可运行；从上一需求继承，独立演进） |
 | `ae/logs/spec/` | 日志 |
 
-> 内置目录 **102 个组件 / 图表**（含 38 张离线地图，全国 + 省级 + 市级，广州 / 成都 / 杭州 / 武汉可下钻）、
+> 内置目录 **106 个组件 / 图表**（含 38 张离线地图，全国 + 省级 + 市级，广州 / 成都 / 杭州 / 武汉可下钻）、
 > 视频监控墙 / 播放器 / 签字画板等；表单、反馈、导航组件对齐 Element Plus 的常见形态。准确清单用 `node scripts/spec.mjs catalog` 打印，不手工维护。
 
 写入前确认目标路径就是执行会话当前目录；只写 `ae/spec/` 与 `ae/logs/spec/`。
@@ -255,13 +259,13 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - 不修改本技能目录以外、也不修改目标项目内与本技能无关的文件。
 - 不执行来源不明的脚本；不把密钥、令牌写入 `spec.json`、产物或日志。
 - 技能文件不得写死任何用户本机绝对路径；产物根、技能目录一律从 cwd 或脚本自身位置推导。
-- 目录加载、素材服务与文档写入均做路径安全校验，禁止目录穿越；静态导出只读、无外部请求。
+- 目录加载、素材服务与文档写入均做路径安全校验，禁止目录穿越（符号链接 / junction 的真实位置也必须在工作区内）；静态导出只读、无外部请求。
 - 编辑项目只依赖 Vue / Vite 官方包，不引 CDN、不加载远程资源。
 
 ## 完成标准
 
 - [ ] `<工作区>/spec.json` 合法，章节 / 页面 / 元素 / 批注结构符合 `references/spec-model.md`；章节不内嵌正文。
-- [ ] `<工作区>/docs/` 下一章一份 `.md`；新增 / 改名 / 删除章节时文件同步增删，旧文件不残留，手写未登记文档不误删。
+- [ ] `<工作区>/docs/` 下一章一份 `.md`；新增 / 改名 / 删除章节时文件同步增删，旧文件不残留，手写未登记文档不被误删或覆盖。
 - [ ] 产物位于 `ae/spec/<YYYYMMDD>/<需求名>/`；编辑器位于该工作区的 `.editor/`；不同日期 / 需求名互不覆盖。
 - [ ] 编辑器产物不含本机绝对路径，换机 / 搬家后 `npm run dev` 仍可用。
 - [ ] 文档视图可增删章节、编辑 Markdown（编辑 / 分栏 / 预览），改动实时写回 `docs/*.md` 与 `spec.json`。
@@ -269,7 +273,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - [ ] 章节可**按需**关联多个原型页，页面可反查所属章节，双方可互相跳转；独立章节不关联页面也不报警。
 - [ ] 批注只存 `targetId`；锚章节的在文档视图、锚页面/元素的在原型视图；删除锚点时批注同步删除。
 - [ ] 目录条目可被加载、合并与覆盖；非法模块被跳过并记录；`spec.mjs catalog` 打印的清单与实现一致。
-- [ ] 缺组件时可在编辑器内联表单新建，模块写入 `<工作区>/catalog/<id>.js`，刷新后可拖入、可导出。
+- [ ] 缺组件时可在编辑器内联表单新建，模块写入 `<工作区>/catalog/<id>.js`，生成后即可拖入、可导出。
 - [ ] `spec.mjs editor --date --name` 在工作区内生成 `.editor/`（缺省继承最近一个需求）；`npm install` 后 `npm run dev` 可启动。
 - [ ] 组件库可拖拽到画布，元素显示 `render()` 的真实 DOM/SVG；属性面板由 `propSchema` 生成，改动实时写回。
 - [ ] 同页文字元素互不重叠（`element-overlap` 为 0）；有意叠放的组合件用同一 `groupId`。
@@ -282,7 +286,7 @@ node scripts/spec.mjs catalog   [--date YYYYMMDD --name <需求名>]   # 打印�
 - [ ] 组件内所有菜单项 / 按钮 / 页签 / 分页 / 树节点都带 `data-ctrl` 语义标记；目录自测覆盖「可点击处无遗漏、控件都有标签」。
 - [ ] 导出页与预览里，每个 `data-ctrl` 都有响应：有目标则跳转，页签 / 折叠 / 下拉 / 分页 / 步进做本地切换，没目标时给出可见提示，绝不静默无反应。
 - [ ] 菜单、工具条、表单底栏等控件按页面名自动接线；同名热区、显式 `page` / `link` 优先于按名匹配，歧义时不乱跳。
-- [ ] 多页面交互（换页 / 弹窗 / 左抽屉 / 右抽屉 / 返回 / 关闭）在画布与导出页中均可运行。
+- [ ] 多页面交互（换页 / 弹窗 / 左抽屉 / 右抽屉 / 返回 / 关闭）在编辑器预览与导出页中均可运行。
 - [ ] 文档视图不显示页面页签、呈现 / 底色 / 分辨率与画布专属操作（无效交互不出现）。
 - [ ] `npm run check` 只读、退出码为 0（渲染与素材问题清零），不产生 `dist/`。
 - [ ] `npm run build` 检查通过才产出 `dist/spec.html` + `dist/spec.json`；失败时不写任何产物。

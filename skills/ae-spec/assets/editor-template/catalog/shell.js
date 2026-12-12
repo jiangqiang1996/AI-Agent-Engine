@@ -1,8 +1,10 @@
-import { esc, num, field, box, ctrl } from './_helpers.js'
+﻿import { box, compose, ctrl, esc, field } from './_helpers.js'
+import breadcrumbDef from './breadcrumb.js'
+import tabsDef from './tabs.js'
 
 /**
  * 应用外壳：左侧导航 + 顶部栏 + 内容区。
- * 让整页原型不必手摆导航，直接得到一个真实后台框架。
+ * 页签与面包屑由目录条目组合而成；左侧菜单需要深色导航的专属外观，仍在本条目内渲染。
  */
 
 export default {
@@ -12,6 +14,7 @@ export default {
   name: '后台外壳',
   icon: '<svg viewBox="0 0 16 16" width="14" height="14"><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M1.8 6h12.4M5.4 6v7.5" stroke="currentColor" stroke-width="1.1"/></svg>',
   size: { w: 1440, h: 900 },
+  parts: { tabs: 'comp-tabs', breadcrumb: 'comp-breadcrumb' },
   defaultProps: {
     brand: '云枢管理系统',
     menus: [
@@ -29,18 +32,30 @@ export default {
       { label: '系统监控' },
       { label: '系统工具' },
     ],
-    tabs: ['用户管理'],
+    tabs: { items: ['用户管理', '角色管理'], active: 0 },
     user: '管理员',
-    breadcrumb: ['首页', '系统管理', '用户管理'],
+    breadcrumb: { items: ['首页', '系统管理', '用户管理'] },
     showTabs: true,
     showBreadcrumb: true,
   },
   propSchema: [
     { key: 'brand', label: '系统名', type: 'text' },
-    { key: 'menus', label: '菜单 JSON', type: 'json' },
-    { key: 'tabs', label: '页签 JSON', type: 'json', group: '数据' },
+    {
+      key: 'menus',
+      label: '菜单树',
+      type: 'tree',
+      addLabel: '＋ 添加菜单',
+      nodeFields: [
+        { key: 'label', label: '名称', type: 'text' },
+        { key: 'page', label: '目标页面', type: 'page' },
+        { key: 'active', label: '选中', type: 'boolean' },
+        { key: 'expanded', label: '默认展开', type: 'boolean' },
+      ],
+    },
+    { key: 'tabs.items', label: '页签', type: 'list', item: { type: 'text' }, addLabel: '＋ 添加页签', group: '数据' },
+    { key: 'tabs.active', label: '当前页签', type: 'number', group: '数据' },
     { key: 'user', label: '当前用户', type: 'text', group: '数据' },
-    { key: 'breadcrumb', label: '面包屑 JSON', type: 'json', group: '数据' },
+    { key: 'breadcrumb.items', label: '面包屑', type: 'list', item: { type: 'text' }, addLabel: '＋ 添加路径节点', group: '数据' },
     { key: 'showTabs', label: '显示页签', type: 'boolean', group: '显示' },
     { key: 'showBreadcrumb', label: '显示面包屑', type: 'boolean', group: '显示' },
   ],
@@ -83,20 +98,12 @@ export default {
 
     const tabs = props.showTabs === false
       ? ''
-      : '<div style="display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-bottom:1px solid ' + line + ';background:' + (dark ? '#0d2135' : '#ffffff') + '">' +
-        (Array.isArray(props.tabs) ? props.tabs : []).map((tab, index) =>
-          '<span ' + ctrl('tab', tab, { act: 'toggle', toggle: 'group', group: 'shell-tabs', active: index === 0 }) +
-          ' style="height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:4px;font-size:12px;cursor:pointer;' +
-          (index === 0 ? 'background:#3b6ef5;color:#fff' : 'border:1px solid ' + line + ';color:' + muted) + '">' + esc(tab) + (index === 0 ? ' <span style="opacity:.7">✕</span>' : '') + '</span>',
-        ).join('') + '</div>'
+      : '<div style="height:36px;padding:0 12px;background:' + (dark ? '#0d2135' : '#ffffff') + '">' +
+        compose(tabsDef, props.tabs, ctx, 'tabs') + '</div>'
 
     const breadcrumb = props.showBreadcrumb === false
       ? ''
-      : '<div style="display:flex;align-items:center;gap:6px;padding:12px 16px 0;font-size:12px;color:' + muted + '">' +
-        (Array.isArray(props.breadcrumb) ? props.breadcrumb : []).map((item, index, arr) =>
-          '<span ' + ctrl('link', item, index === arr.length - 1 ? { act: 'local' } : { act: 'nav' }) +
-          ' style="color:' + (index === arr.length - 1 ? ink : muted) + ';cursor:pointer">' + esc(item) + '</span>' + (index < arr.length - 1 ? '<span>/</span>' : ''),
-        ).join('') + '</div>'
+      : '<div style="padding:8px 16px 0">' + compose(breadcrumbDef, props.breadcrumb, ctx, 'breadcrumb') + '</div>'
 
     return box(
       '<div style="width:100%;height:100%;display:flex;overflow:hidden;background:' + (dark ? '#081626' : '#f4f6fa') + '">' +

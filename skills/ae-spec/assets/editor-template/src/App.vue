@@ -29,12 +29,12 @@ import {
 import { pageTargetIds, pruneAnnotations } from './annotations.js'
 import { newSection, sectionTitleOf } from './document.js'
 import {
-  cycleSelection, isWholeGroupSelected, marqueeSelection, selectAll, selectSingle, selectedElements,
+  cycleSelection, escapeSelection, isWholeGroupSelected, marqueeSelection, selectAll, selectSingle, selectedElements,
 } from './selection.js'
-import { findFreeSpot, rectsIntersect, boundsOf, distributePatches, alignWithin } from './geometry.js'
+import { findFreeSpot, rectsIntersect, boundsOf, distributePatches, alignWithin, nudgePatches, MIN_SIZE } from './geometry.js'
 
 const {
-  spec, pages, status, dirty, canUndo, canRedo,
+  spec, pages, status, loadWarning, dirty, canUndo, canRedo,
   setStatus, load, updateSpec, updateElements, updateProp, updatePage, insertElements, removeElements, insertPage, undo, redo, saveNow,
 } = useSpec()
 const catalog = useCatalog()
@@ -42,7 +42,9 @@ const catalog = useCatalog()
 const currentPageId = ref('')
 const selectedIds = ref([])
 const selectedProp = ref('')
+/** 图片元素 id → 可显示地址；同时记录它对应的 src，src 变了就重新解析 */
 const imageUrls = ref({})
+const imageSrcs = ref({})
 const zoom = ref(1)
 const helpOpen = ref(false)
 const contextMenu = ref(null)
@@ -75,7 +77,10 @@ function canvasEl() {
 }
 
 const page = computed(() => pages.value.find((p) => p.id === currentPageId.value) || pages.value[0] || null)
-const elements = computed(() => page.value?.elements || [])
+const elements = computed(() => {
+  const list = page.value?.elements
+  return Array.isArray(list) ? list : []
+})
 const selectedEls = computed(() => selectedElements(elements.value, selectedIds.value))
 /** 可编辑的选中项：锁定元素只能从图层面板解锁，画布操作一律跳过 */
 const editableEls = computed(() => selectedEls.value.filter((el) => !el.locked))
@@ -86,7 +91,12 @@ const hasGroupInSelection = computed(() => selectedEls.value.some((el) => el.gro
 const wholeGroupSelected = computed(() => isWholeGroupSelected(elements.value, selectedIds.value))
 
 /** 文档章节 */
-const sections = computed(() => spec.value?.sections || [])
+const sections = computed(() => {
+  const list = spec.value?.sections
+  return Array.isArray(list)
+    ? list.filter((section) => section && typeof section === 'object' && !Array.isArray(section))
+    : []
+})
 
 /** 锚点可读名：章节 / 页面 / 元素 */
 const targetLabels = computed(() => {
@@ -94,7 +104,9 @@ const targetLabels = computed(() => {
   for (const section of sections.value) map.set(section.id, sectionTitleOf(section))
   for (const p of pages.value) {
     map.set(p.id, `页面 · ${p.name || p.id}`)
-    for (const el of p.elements || []) map.set(el.id, el.catalogId || el.id)
+    for (const el of p.elements || []) {
+      if (el && el.id) map.set(el.id, el.name || el.catalogId || el.id)
+    }
   }
   return map
 })
@@ -105,7 +117,9 @@ const targetKindById = computed(() => {
   for (const section of sections.value) map.set(section.id, 'section')
   for (const p of pages.value) {
     map.set(p.id, 'page')
-    for (const el of p.elements || []) map.set(el.id, 'element')
+    for (const el of p.elements || []) {
+      if (el && el.id) map.set(el.id, 'element')
+    }
   }
   return map
 })
@@ -137,23 +151,30 @@ const currentSection = computed(
   () => sections.value.find((section) => section.id === selectedSectionId.value) || sections.value[0] || null,
 )
 
-/** 元素的可编辑文字清单（供属性面板逐项改样式） */
+/** 元素的可编辑文字清单（供属性面板逐项改样式）；按渲染相关输入缓存，避免无关改动重绘大组件 */
+let fieldsCache = { key: '', fields: [] }
 const textFields = computed(() => {
   const el = primaryEl.value
   if (!el || el.kind !== 'catalog') return []
   const def = catalog.defOf(el.catalogId)
   if (!def || typeof def.render !== 'function') return []
+  const theme = pageTheme(page.value)
+  const bg = pageBackground(page.value)
+  const key = `${el.id}\u0000${el.catalogId}\u0000${Number(el.w) || 0}\u0000${Number(el.h) || 0}\u0000${theme}\u0000${bg}\u0000${JSON.stringify(el.props || {})}`
+  if (fieldsCache.key === key) return fieldsCache.fields
   try {
     const html = def.render(el.props || {}, {
       width: Number(el.w) || 100,
       height: Number(el.h) || 60,
-      theme: pageTheme(page.value),
-      bg: pageBackground(page.value),
+      theme,
+      bg,
+      elementId: el.id,
     })
-    return collectFields(html)
+    fieldsCache = { key, fields: collectFields(html) }
   } catch {
-    return []
+    fieldsCache = { key, fields: [] }
   }
+  return fieldsCache.fields
 })
 
 const { draft, guides, startDrag, startResize, startBoxResize, fitZoom: fitZoomOf } = useCanvasInteraction({
@@ -176,15 +197,24 @@ const {
   openPreview, closePreview, refreshPreview,
 } = usePreview({ spec, currentPageId, setStatus })
 
-/** 预览浮层里导出：先把内存里的改动落盘，再打成交付 zip（与工具栏「导出交付包」同一动作） */
-async function exportFromPreview() {
-  await saveNow()
+/**
+ * 导出交付包：先把内存里的改动落盘，再打成交付 zip。
+ * 服务端从磁盘读真源，不等待保存就会导出上一版内容。
+ */
+async function exportBundle() {
+  if (!(await saveNow())) {
+    setStatus('保存失败，已取消导出（先处理保存错误再重试）')
+    return
+  }
   await exporter.exportBundle()
 }
 
 /** 原型工程导出：先把内存里的改动落盘，服务端检查通过后再生成工程 zip */
 async function exportPrototypeProject() {
-  await saveNow()
+  if (!(await saveNow())) {
+    setStatus('保存失败，已取消导出（先处理保存错误再重试）')
+    return
+  }
   await exporter.exportPrototypeProject()
 }
 
@@ -194,18 +224,28 @@ const ready = ref(false)
 const loadError = ref('')
 
 onMounted(async () => {
+  let catalogError = ''
   try {
     await catalog.load()
   } catch (error) {
     // 目录失败不阻塞规格打开：画布会显示占位，状态栏给出原因
-    setStatus(`目录加载失败：${error.message}`)
+    catalogError = error.message
   }
   try {
     const loaded = await load()
-    currentPageId.value = loaded.prototype?.startPageId || (loaded.prototype?.pages || [])[0]?.id || ''
-    selectedSectionId.value = (loaded.sections || [])[0]?.id || ''
+    const loadedPages = (loaded.prototype?.pages || []).filter((item) => item && item.id)
+    const startPageId = loaded.prototype?.startPageId
+    // startPageId 可能指向已删除的页面：回退到第一页，避免当前页 id 与画布脱节
+    currentPageId.value = loadedPages.some((item) => item.id === startPageId)
+      ? startPageId
+      : (loadedPages[0]?.id || '')
+    selectedSectionId.value = (loaded.sections || []).find((section) => section && section.id)?.id || ''
     await hydrateImages(loaded)
-    setStatus(`已加载 ${(loaded.prototype?.pages || []).length} 个页面 / ${catalog.list.value.length} 个目录部件`)
+    const summary = `已加载 ${loadedPages.length} 个页面 / ${catalog.list.value.length} 个目录部件`
+    const notes = [summary]
+    if (loadWarning.value) notes.push(loadWarning.value)
+    if (catalogError) notes.push(`目录加载失败：${catalogError}`)
+    setStatus(notes.join('；'))
     ready.value = true
     requestAnimationFrame(() => fitZoom())
   } catch (error) {
@@ -217,6 +257,7 @@ onMounted(async () => {
 /** 把图片元素的本地路径解析为可显示的地址 */
 async function hydrateImages(loaded) {
   const urls = {}
+  const srcs = {}
   const targets = []
   for (const p of loaded.prototype?.pages || []) {
     for (const el of p.elements || []) {
@@ -224,10 +265,37 @@ async function hydrateImages(loaded) {
     }
   }
   for (const el of targets) {
-    urls[el.id] = await resolveSrc(el.src)
+    urls[el.id] = ''
   }
+  // 并行解析：几十张图串行 await 会把首屏拖成一条长队
+  await Promise.all(targets.map(async (el) => {
+    urls[el.id] = await resolveSrc(el.src)
+    srcs[el.id] = el.src
+  }))
   imageUrls.value = urls
+  imageSrcs.value = srcs
 }
+
+/**
+ * 图片地址缓存跟随元素：粘贴 / 再复制 / 改 src / 切页后都要重新解析，
+ * 否则画布会一直显示旧图或空白。
+ */
+watch(
+  () => elements.value
+    .filter((el) => el && el.kind === 'image' && el.src)
+    .map((el) => `${el.id}\u0000${el.src}`),
+  async (keys) => {
+    for (const key of keys) {
+      const [id, src] = key.split('\u0000')
+      if (imageSrcs.value[id] === src) continue
+      const url = await resolveSrc(src)
+      // 解析期间元素可能又被改了：只写仍然匹配的结果
+      if (imageSrcs.value[id] === src) continue
+      imageUrls.value = { ...imageUrls.value, [id]: url }
+      imageSrcs.value = { ...imageSrcs.value, [id]: src }
+    }
+  },
+)
 
 /* ---------------- 画布缩放 ---------------- */
 function fitZoom() {
@@ -311,7 +379,10 @@ function defOf(catalogId) {
 }
 
 function imageUrlOf(el) {
-  return imageUrls.value[el.id] || el.src || ''
+  const cached = imageUrls.value[el.id]
+  if (cached && imageSrcs.value[el.id] === el.src) return cached
+  // data URL 不需要经过素材服务
+  return String(el.src || '').startsWith('data:') ? el.src : ''
 }
 
 /* ---------------- 选择 ---------------- */
@@ -346,7 +417,8 @@ function selectMany(rect) {
   // 隐藏与锁定的元素不参与框选：隐藏的看不见，锁定的不可编辑
   const candidates = elements.value.filter((el) => el && !el.hidden && !el.locked)
   const ids = marqueeSelection(candidates, rect, rectsIntersect)
-  selectedIds.value = expandSelectionToGroups(candidates, ids)
+  // 组合关系仍按整页展开：点到组合成员就选中整组
+  selectedIds.value = expandSelectionToGroups(elements.value, ids)
   if (ids.length) setStatus(`框选 ${ids.length} 个元素`)
 }
 
@@ -356,24 +428,34 @@ function clearSelection() {
 }
 
 function selectAllElements() {
-  selectedIds.value = selectAll(elements.value)
+  // 画布全选只覆盖看得见、能编辑的元素；隐藏 / 锁定的元素从图层面板管理
+  const selectable = elements.value.filter((el) => el && !el.hidden && !el.locked)
+  selectedIds.value = selectAll(selectable)
   setStatus(`已选中 ${selectedIds.value.length} 个元素`)
 }
 
 function cycleSelectionOrder(direction) {
-  const next = cycleSelection(elements.value, selectedIds.value, direction)
+  // Tab 轮换同样跳过隐藏 / 锁定元素，避免选中一个看不见或动不了的对象
+  const selectable = elements.value.filter((el) => el && !el.hidden && !el.locked)
+  const next = cycleSelection(selectable, selectedIds.value, direction)
   if (next) selectElement(next)
 }
 
+/** 真正切换页面（程序化操作用，不受连线模式影响）；换页即退出连线，避免源元素已不在当前页 */
+function switchPage(id) {
+  connectSourceId.value = ''
+  currentPageId.value = id
+  clearSelection()
+  pasteCount.value = 0
+}
+
 function selectPage(id) {
-  // 连线模式：页签是跳转目标，不切换页面
+  // 连线模式：点页签是选跳转目标，不切换页面
   if (connectSourceId.value) {
     connectToPage(id)
     return
   }
-  currentPageId.value = id
-  clearSelection()
-  pasteCount.value = 0
+  switchPage(id)
 }
 
 /** 开始连线：选中元素后，点任意页面页签完成跳转配置 */
@@ -433,7 +515,7 @@ function addSection() {
 
 function renameSection(id, title) {
   updateSpec((next) => {
-    const target = (next.sections || []).find((section) => section.id === id)
+    const target = (next.sections || []).find((section) => section && section.id === id)
     if (target) target.title = title
   }, { key: `sec:${id}:title` })
 }
@@ -450,7 +532,7 @@ function removeSection(id) {
   if (!target) return
   if (!window.confirm(`确定删除章节「${sectionTitleOf(target)}」及其正文与文档批注？`)) return
   updateSpec((next) => {
-    next.sections = (next.sections || []).filter((section) => section.id !== id)
+    next.sections = (next.sections || []).filter((section) => !section || section.id !== id)
     next.annotations = pruneAnnotations(next.annotations, [id])
   })
   selectedSectionId.value = ''
@@ -461,7 +543,7 @@ function removeSection(id) {
 /** 章节 ↔ 原型页的双向关联 */
 function linkPage(sectionId, pageId) {
   updateSpec((next) => {
-    const section = (next.sections || []).find((item) => item.id === sectionId)
+    const section = (next.sections || []).find((item) => item && item.id === sectionId)
     if (!section) return
     const ids = Array.isArray(section.pageIds) ? section.pageIds : []
     if (!ids.includes(pageId)) section.pageIds = [...ids, pageId]
@@ -471,7 +553,7 @@ function linkPage(sectionId, pageId) {
 
 function unlinkPage(sectionId, pageId) {
   updateSpec((next) => {
-    const section = (next.sections || []).find((item) => item.id === sectionId)
+    const section = (next.sections || []).find((item) => item && item.id === sectionId)
     if (!section || !Array.isArray(section.pageIds)) return
     section.pageIds = section.pageIds.filter((id) => id !== pageId)
   })
@@ -481,11 +563,11 @@ function unlinkPage(sectionId, pageId) {
 function openPage(pageId) {
   if (!pages.value.some((p) => p.id === pageId)) return
   view.value = 'prototype'
-  selectPage(pageId)
+  switchPage(pageId)
 }
 
 function openSection(sectionId) {
-  view.value = 'document'
+  setView('document')
   selectSection(sectionId)
 }
 
@@ -493,7 +575,7 @@ function openSection(sectionId) {
 const pageSections = computed(() => {
   const id = page.value && page.value.id
   if (!id) return []
-  return sections.value.filter((section) => Array.isArray(section.pageIds) && section.pageIds.includes(id))
+  return sections.value.filter((section) => section && Array.isArray(section.pageIds) && section.pageIds.includes(id))
 })
 
 /* ---------------- 批注编辑 ---------------- */
@@ -521,14 +603,14 @@ function addAnnotation(input) {
 
 function updateAnnotation(id, patch) {
   updateSpec((next) => {
-    const target = (next.annotations || []).find((item) => item.id === id)
+    const target = (next.annotations || []).find((item) => item && item.id === id)
     if (target) Object.assign(target, patch)
   }, { key: `anno:${id}` })
 }
 
 function removeAnnotation(id) {
   updateSpec((next) => {
-    next.annotations = (next.annotations || []).filter((item) => item.id !== id)
+    next.annotations = (next.annotations || []).filter((item) => !item || item.id !== id)
   })
   setStatus('已删除批注')
 }
@@ -537,7 +619,7 @@ function replyAnnotation(id, text) {
   const value = String(text || '').trim()
   if (!value) return
   updateSpec((next) => {
-    const target = (next.annotations || []).find((item) => item.id === id)
+    const target = (next.annotations || []).find((item) => item && item.id === id)
     if (!target) return
     target.replies = [...(target.replies || []), {
       id: newId('reply'),
@@ -583,8 +665,11 @@ function addCatalogElement(id, x, y, options = {}) {
 function addAtCenter(id) {
   const stage = stageRef.value
   if (!stage) return
+  const entry = catalog.entryOf(id)
+  const w = Math.max(40, Number(entry?.size?.w) || 180)
+  const h = Math.max(24, Number(entry?.size?.h) || 90)
   const rect = stage.getBoundingClientRect()
-  addCatalogElement(id, rect.width / 2 / zoom.value - 90, rect.height / 2 / zoom.value - 60, { avoidOverlap: true })
+  addCatalogElement(id, rect.width / 2 / zoom.value - w / 2, rect.height / 2 / zoom.value - h / 2, { avoidOverlap: true })
 }
 
 /** 拖放：落到指针位置 */
@@ -600,7 +685,8 @@ async function onUpload(file) {
   try {
     const res = await fetch('/api/upload', {
       method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream', 'x-file-name': file.name },
+      // HTTP 头只能安全承载 ASCII：文件名先编码，服务端再解码
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) },
       body: file,
     })
     const data = await res.json()
@@ -609,6 +695,7 @@ async function onUpload(file) {
     const spot = findFreeSpot({ x: 40, y: 40, w: 240, h: 160 }, elements.value, page.value)
     const el = { id: newId(), kind: 'image', x: spot.x, y: spot.y, w: 240, h: 160, src: data.src, alt: file.name, fit: 'cover' }
     imageUrls.value = { ...imageUrls.value, [el.id]: dataUrl }
+    imageSrcs.value = { ...imageSrcs.value, [el.id]: data.src }
     insertElements(page.value.id, [el])
     selectedIds.value = [el.id]
     setStatus(`已上传 ${file.name}`)
@@ -674,7 +761,12 @@ async function createComponent(payload) {
     })
     const data = await res.json()
     if (!data.ok) throw new Error(data.error || '生成失败')
-    await catalog.load()
+    try {
+      await catalog.load()
+    } catch (error) {
+      setStatus(`组件已生成 ${data.catalogId}，但组件库刷新失败：${error.message}（重新加载页面即可）`)
+      return
+    }
     setStatus(`已生成组件 ${data.catalogId}（本项目 catalog/ 下）`)
   } catch (error) {
     setStatus(`生成组件失败：${error.message}`)
@@ -683,14 +775,13 @@ async function createComponent(payload) {
 
 /* ---------------- 复制 / 粘贴 / 组合 ---------------- */
 async function readPayload() {
-  // 内部剪贴板优先：避免浏览器权限弹窗把粘贴卡住
-  if (clipboard.value.elements.length || clipboard.value.page) return clipboard.value
+  // 系统剪贴板优先：用户可能刚在别的应用 / 标签页复制了内容，内部剪贴板不能把它盖住
   try {
     const text = await navigator.clipboard?.readText()
     const parsed = parseClipboard(text)
     if (parsed) return parsed
   } catch {
-    // 系统剪贴板不可用时退回内部剪贴板
+    // 无权限 / 非安全上下文：退回内部剪贴板
   }
   return clipboard.value
 }
@@ -724,10 +815,10 @@ async function pasteClipboard() {
     setStatus(payload.page ? '剪贴板是整页，请用「粘贴页面」新建一页' : '剪贴板里没有可粘贴的内容')
     return false
   }
-  pasteCount.value += 1
-  const offset = 24 * pasteCount.value
+  const offset = 24 * (pasteCount.value + 1)
   const pasted = pasteElements(source, page.value, { dx: offset, dy: offset })
   if (!pasted.length) return false
+  pasteCount.value += 1
   insertElements(page.value.id, pasted)
   selectedIds.value = pasted.map((el) => el.id)
   setStatus(`已粘贴 ${pasted.length} 个元素`)
@@ -780,8 +871,9 @@ function pastePageFrom(payload) {
     return false
   }
   const { page: created } = clonePage(snapshot)
+  created.name = uniquePageName(created.name)
   insertPage(created, page.value?.id)
-  selectPage(created.id)
+  switchPage(created.id)
   setStatus(`已粘贴为新页「${created.name}」`)
   return true
 }
@@ -817,7 +909,7 @@ function ungroupSelection() {
 
 function replacePageElements(nextElements) {
   updateSpec((next) => {
-    const target = (next.prototype?.pages || []).find((p) => p.id === page.value?.id)
+    const target = (next.prototype?.pages || []).find((p) => p && p.id === page.value?.id)
     if (target) target.elements = nextElements
   })
 }
@@ -835,19 +927,8 @@ function nudge(dx, dy) {
     setStatus('选中的元素已锁定：先在图层面板解锁')
     return false
   }
-  const pw = Number(page.value.width) || 0
-  const ph = Number(page.value.height) || 0
-  const patches = editableEls.value.map((el) => {
-    const w = Number(el.w) || 0
-    const h = Number(el.h) || 0
-    const x = Math.round((Number(el.x) || 0) + dx)
-    const y = Math.round((Number(el.y) || 0) + dy)
-    return {
-      id: el.id,
-      x: clamp(x, 0, Math.max(0, pw - w)),
-      y: clamp(y, 0, Math.max(0, ph - h)),
-    }
-  })
+  const patches = nudgePatches(editableEls.value, dx, dy, page.value)
+  if (!patches.length) return false
   updateElements(patches, { key: 'nudge' })
   return true
 }
@@ -863,10 +944,17 @@ function alignSelection(mode) {
     ? boundsOf(selectedEls.value)
     : { x: 0, y: 0, w: Number(page.value.width) || 0, h: Number(page.value.height) || 0 }
   if (!box) return
+  const pageW = Number(page.value.width) || 0
+  const pageH = Number(page.value.height) || 0
   const patches = editableEls.value
     .map((el) => alignWithin(el, box, mode))
     .filter(Boolean)
-    .map((el) => ({ id: el.id, x: el.x, y: el.y }))
+    // 元素比页面还大时，右 / 底对齐不能把坐标推到负数
+    .map((el) => ({
+      id: el.id,
+      x: pageW ? clamp(el.x, 0, Math.max(0, pageW - (Number(el.w) || 0))) : el.x,
+      y: pageH ? clamp(el.y, 0, Math.max(0, pageH - (Number(el.h) || 0))) : el.y,
+    }))
   updateElements(patches)
   setStatus(`已对齐 ${patches.length} 个元素（${selectedEls.value.length > 1 ? '到选区' : '到页面'}）`)
 }
@@ -886,24 +974,19 @@ function distributeSelection(axis) {
 
 function reorderSelection(direction) {
   if (!primaryId.value) return
+  if (primaryEl.value?.locked) {
+    setStatus('选中的元素已锁定：先在图层面板解锁')
+    return
+  }
   replacePageElements(reorderElement(elements.value, primaryId.value, direction))
   setStatus(direction === 'front' ? '已置于顶层' : direction === 'back' ? '已置于底层' : '已调整层级')
 }
 
 /* ---------------- 属性面板 ---------------- */
-function changeProp(field, value) {
+/** 结构化编辑器已经给出绝对路径与最终值：直接写回，不再做类型猜测 */
+function changePropPath(path, value) {
   if (!primaryEl.value) return
-  let parsed = value
-  if (field.type === 'number') parsed = Number(value)
-  else if (field.type === 'boolean') parsed = Boolean(value)
-  else if (field.type === 'json') {
-    try {
-      parsed = JSON.parse(value)
-    } catch {
-      return
-    }
-  }
-  updateProp(primaryId.value, field.key, parsed, { key: `prop:${primaryId.value}:${field.key}` })
+  updateProp(primaryId.value, path, value, { key: `prop:${primaryId.value}:${path}` })
 }
 
 function changeKey(key, value) {
@@ -915,8 +998,10 @@ function changeKey(key, value) {
 function changeTextStyle(key, patch) {
   const el = primaryEl.value
   if (!el || !key) return
-  const next = { ...(el.textStyles || {}) }
-  const merged = { ...(next[key] || {}) }
+  const source = el.textStyles && typeof el.textStyles === 'object' && !Array.isArray(el.textStyles) ? el.textStyles : {}
+  const next = { ...source }
+  const current = next[key]
+  const merged = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {}
   for (const [field, value] of Object.entries(patch || {})) {
     if (value == null || value === '') delete merged[field]
     else merged[field] = value
@@ -930,7 +1015,8 @@ function changeTextStyle(key, patch) {
 function resetTextStyle(key) {
   const el = primaryEl.value
   if (!el || !key) return
-  const next = { ...(el.textStyles || {}) }
+  const source = el.textStyles && typeof el.textStyles === 'object' && !Array.isArray(el.textStyles) ? el.textStyles : {}
+  const next = { ...source }
   delete next[key]
   updateElements([{ id: el.id, textStyles: next }])
 }
@@ -944,7 +1030,9 @@ function changeLink(link) {
   if (!primaryEl.value) return
   const target = primaryEl.value
   updateSpec((next) => {
-    const el = (next.prototype?.pages || []).flatMap((p) => p.elements || []).find((item) => item.id === target.id)
+    const el = (next.prototype?.pages || [])
+      .flatMap((p) => (p && Array.isArray(p.elements) ? p.elements : []))
+      .find((item) => item && item.id === target.id)
     if (!el) return
     if (link) el.link = link
     else delete el.link
@@ -952,15 +1040,30 @@ function changeLink(link) {
 }
 
 function changeGeometry(patch) {
-  if (!primaryEl.value) return
-  updateElements([{ id: primaryId.value, ...patch }], { key: `geom:${primaryId.value}` })
+  const el = primaryEl.value
+  if (!el) return
+  const pageW = Number(page.value?.width) || 0
+  const pageH = Number(page.value?.height) || 0
+  const next = {}
+  // 与拖拽 / 缩放走同一套边界：尺寸不小于 MIN_SIZE、不超出页面，坐标留在页面内
+  if (patch.w != null) next.w = clamp(Math.round(Number(patch.w) || MIN_SIZE), MIN_SIZE, pageW || Infinity)
+  if (patch.h != null) next.h = clamp(Math.round(Number(patch.h) || MIN_SIZE), MIN_SIZE, pageH || Infinity)
+  const w = next.w ?? (Number(el.w) || MIN_SIZE)
+  const h = next.h ?? (Number(el.h) || MIN_SIZE)
+  if (patch.x != null) next.x = clamp(Math.round(Number(patch.x) || 0), 0, pageW ? Math.max(0, pageW - w) : Infinity)
+  if (patch.y != null) next.y = clamp(Math.round(Number(patch.y) || 0), 0, pageH ? Math.max(0, pageH - h) : Infinity)
+  updateElements([{ id: el.id, ...next }], { key: `geom:${el.id}` })
 }
 
 function addHotspot() {
   if (!primaryEl.value) return
+  const ew = Math.max(1, Number(primaryEl.value.w) || 120)
+  const eh = Math.max(1, Number(primaryEl.value.h) || 60)
+  const x = Math.min(4, Math.max(0, ew - 1))
+  const y = Math.min(4, Math.max(0, eh - 1))
   const next = [
     ...(primaryEl.value.hotspots || []),
-    { id: newId('hs'), label: '按钮', x: 4, y: 4, w: Math.min(120, Number(primaryEl.value.w) || 120), h: 32, link: null },
+    { id: newId('hs'), label: '按钮', x, y, w: Math.max(1, Math.min(120, ew - x)), h: Math.max(1, Math.min(32, eh - y)), link: null },
   ]
   updateElements([{ id: primaryId.value, hotspots: next }])
 }
@@ -973,20 +1076,23 @@ function addHotspotsFromItems() {
   if (!Array.isArray(list) || !list.length) return
   const totalW = Number(el.w) || 200
   const totalH = Number(el.h) || 60
-  const vertical = ['comp-sidenav', 'comp-list', 'comp-timeline', 'comp-tree'].includes(el.catalogId)
+  // 条目自己声明 items 的排列方向（菜单 / 列表是竖排，工具条是横排），不再按 catalogId 写死
+  const def = catalog.defOf(el.catalogId)
+  const vertical = def?.itemLayout === 'column'
   const hotspots = list.map((item, index) => {
     const label = typeof item === 'string' ? item : (item && (item.label || item.title || item.text)) || `按钮 ${index + 1}`
+    // 均分可用空间，保证 n 个热区整体落在元素框内（不因最小尺寸兜底而越界）
     const size = vertical
-      ? Math.max(20, Math.floor((totalH - 8) / list.length))
-      : Math.max(24, Math.floor((totalW - 8) / list.length))
+      ? Math.max(0.5, (totalH - 8) / list.length)
+      : Math.max(0.5, (totalW - 8) / list.length)
     return {
       id: newId('hs'),
       label,
       link: null,
       x: vertical ? 4 : 4 + index * size,
       y: vertical ? 4 + index * size : 4,
-      w: vertical ? Math.max(24, totalW - 8) : size,
-      h: vertical ? size : Math.max(20, totalH - 8),
+      w: vertical ? Math.max(1, totalW - 8) : size,
+      h: vertical ? size : Math.max(1, totalH - 8),
     }
   })
   updateElements([{ id: el.id, hotspots }])
@@ -1008,20 +1114,32 @@ function removeHotspot(index) {
 }
 
 /* ---------------- 页面管理 ---------------- */
+/** 页面名去重：重名会让按名接线歧义（删除页面后编号会重复、整页复制也会同名） */
+function uniquePageName(base) {
+  const used = new Set(pages.value.map((item) => String(item.name || item.id).trim()))
+  const name = String(base || '页面').trim() || '页面'
+  if (!used.has(name)) return name
+  let index = 2
+  while (used.has(`${name} ${index}`)) index += 1
+  return `${name} ${index}`
+}
+
 function addPage() {
   const id = newId('page')
+  const source = page.value
+  // 新页沿用当前页的分辨率与底色：做移动端原型时不用每加一页都重设
   const nextPage = {
     id,
-    name: `页面 ${pages.value.length + 1}`,
-    width: 1440,
-    height: 900,
-    theme: 'light',
-    bg: 'light',
+    name: uniquePageName(`页面 ${pages.value.length + 1}`),
+    width: Number(source?.width) || 1440,
+    height: Number(source?.height) || 900,
+    theme: source?.theme === 'dark' ? 'dark' : 'light',
+    bg: typeof source?.bg === 'string' && source.bg.trim() ? source.bg : 'light',
     present: 'page',
     elements: [],
   }
   insertPage(nextPage, page.value?.id)
-  selectPage(id)
+  switchPage(id)
 }
 
 function removePage(id) {
@@ -1033,28 +1151,33 @@ function removePage(id) {
   if (target?.elements?.length && !window.confirm(`确定删除页面「${target.name || target.id}」？可用撤销恢复。`)) return
   const goneTargets = pageTargetIds(target)
   updateSpec((next) => {
-    const kept = (next.prototype.pages || []).filter((p) => p.id !== id)
+    const kept = (next.prototype.pages || []).filter((p) => !p || p.id !== id)
     next.prototype.pages = kept
-    if (next.prototype.startPageId === id) next.prototype.startPageId = kept[0].id
+    if (next.prototype.startPageId === id) {
+      const first = kept.find((p) => p && p.id)
+      next.prototype.startPageId = first ? first.id : ''
+    }
     // 锚在整页或其元素上的批注随页面一起删除
     next.annotations = pruneAnnotations(next.annotations, goneTargets)
     // 删页必须同一次变更里清掉引用：章节的 pageIds、其它元素的跳转目标
     for (const section of next.sections || []) {
-      if (!Array.isArray(section.pageIds)) continue
+      if (!section || !Array.isArray(section.pageIds)) continue
       section.pageIds = section.pageIds.filter((pageId) => pageId !== id)
     }
     for (const keptPage of kept) {
+      if (!keptPage) continue
       for (const element of keptPage.elements || []) {
+        if (!element) continue
         if (element.link && element.link.type === 'page' && element.link.pageId === id) delete element.link
         for (const hotspot of element.hotspots || []) {
-          if (hotspot.link && hotspot.link.type === 'page' && hotspot.link.pageId === id) hotspot.link = null
+          if (hotspot && hotspot.link && hotspot.link.type === 'page' && hotspot.link.pageId === id) hotspot.link = null
         }
       }
     }
   })
   if (currentPageId.value === id) {
     const kept = pages.value.filter((p) => p.id !== id)
-    selectPage(kept[0]?.id || '')
+    switchPage(kept[0]?.id || '')
   }
   setStatus('已删除页面')
 }
@@ -1083,6 +1206,16 @@ function setResolution(value) {
   const preset = PAGE_PRESETS[value]
   if (!preset || !page.value) return
   updatePage(page.value.id, { width: preset.width, height: preset.height })
+}
+
+/** 自定义分辨率：与预设走同一个页面字段，夹在可绘制范围内 */
+function setSize(patch) {
+  if (!page.value) return
+  const clampSize = (value, fallback) => clamp(Math.round(Number(value) || fallback), 120, 10000)
+  updatePage(page.value.id, {
+    width: clampSize(patch.width, Number(page.value.width) || 1440),
+    height: clampSize(patch.height, Number(page.value.height) || 900),
+  })
 }
 
 /** 缩放到预设比例 */
@@ -1140,16 +1273,27 @@ function perform(action, shiftKey) {
     case ACTIONS.ZOOM_RESET: return zoomReset()
     case ACTIONS.ZOOM_SELECTION: return zoomToSelection()
     case ACTIONS.ESCAPE:
-      if (contextMenu.value) contextMenu.value = null
-      if (helpOpen.value) helpOpen.value = false
+      // Esc 只关闭最上面的一层，不顺手清掉选择
+      if (contextMenu.value) {
+        contextMenu.value = null
+        return true
+      }
+      if (helpOpen.value) {
+        helpOpen.value = false
+        return true
+      }
       if (connectSourceId.value) {
         cancelConnect()
         return true
       }
       if (view.value === 'document') return false
-      if (wholeGroupSelected.value && selectedIds.value.length > 1) {
-        selectedIds.value = [selectedIds.value[0]]
-        return true
+      // 双击进入组合后，Esc 先回到整组，再按一次才取消选择
+      {
+        const next = escapeSelection(elements.value, selectedIds.value)
+        if (next.length) {
+          selectedIds.value = next
+          return true
+        }
       }
       clearSelection()
       return true
@@ -1170,6 +1314,9 @@ function runContextItem(item) {
   contextMenu.value = null
 }
 
+/** 文档视图只保留这些动作；页面页签、画布、元素操作只在原型视图生效 */
+const DOC_VIEW_ACTIONS = new Set([ACTIONS.UNDO, ACTIONS.REDO, ACTIONS.SAVE, ACTIONS.ESCAPE])
+
 function onKeydown(event) {
   // 不能直接展开 DOM 事件：key / ctrlKey 等字段在原型上，spread 会丢
   const action = resolveShortcut({
@@ -1183,13 +1330,37 @@ function onKeydown(event) {
   if (!action) return
   // 正在输入文字：只放行保存与缩放，其余交给输入框自己处理
   if (isEditableTarget(event.target) && !allowedWhileEditing(action)) return
+  // 文档视图没有画布对象：方向键微调、组合、粘贴元素等快捷键不能偷偷改原型
+  if (view.value === 'document' && !DOC_VIEW_ACTIONS.has(action)) return
   if (event.defaultPrevented) return
+  // 预览浮层是模态的：只保留 Esc 关闭，避免快捷键改到浮层后面的画布
+  if (previewOpen.value) {
+    if (action === ACTIONS.ESCAPE) {
+      closePreview()
+      event.preventDefault()
+    }
+    return
+  }
+  if (helpOpen.value && action !== ACTIONS.ESCAPE) return
   const handled = perform(action, event.shiftKey)
   if (handled !== false) event.preventDefault()
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+/** 有未保存改动时离开页面先确认，避免 600ms 节流窗口内的修改丢失 */
+function onBeforeUnload(event) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
+})
 </script>
 
 <template>
@@ -1216,6 +1387,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @present-change="setPresent"
       @bg-change="setBg"
       @resolution-change="setResolution"
+      @size-change="setSize"
       @zoom-in="zoomBy(0.1)"
       @zoom-out="zoomBy(-0.1)"
       @fit="zoomToFit"
@@ -1233,7 +1405,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @save="saveNow"
       @view-change="setView"
       @preview="openPreview"
-      @export-bundle="exporter.exportBundle"
+      @export-bundle="exportBundle"
       @export-prototype="exportPrototypeProject"
       @export-png="exporter.exportPng"
       @export-svg="exporter.exportSvg"
@@ -1337,7 +1509,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           :pages="pages"
           :current-page-id="page ? page.id : ''"
           @open="openPage"
-          @select="(pageId, elementId) => { selectPage(pageId); selectElement(elementId, false, true) }"
+          @select="(pageId, elementId) => { switchPage(pageId); selectElement(elementId, false, true) }"
         />
 
         <AnnotationPanel
@@ -1374,7 +1546,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             :can-group="selectedIds.length > 1"
             :can-ungroup="hasGroupInSelection"
             :fields="textFields"
-            @prop-change="changeProp"
+            @prop-path-change="changePropPath"
             @key-change="changeKey"
             @select-prop="(id, key) => { selectElement(id); selectedProp = key }"
             @text-style-change="changeTextStyle"
@@ -1426,7 +1598,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       :error="previewError"
       @close="closePreview"
       @refresh="refreshPreview"
-      @export="exportFromPreview"
+      @export="exportBundle"
     />
   </div>
 </template>

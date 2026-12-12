@@ -6,28 +6,24 @@
  */
 
 import { existsSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
 
 import { readWorkspaceSpec } from './docs.mjs'
-import { isInside, workspaceDirs } from './paths.mjs'
+import { isInsideReal, workspaceDirs } from './paths.mjs'
 import {
   checkConsistency,
   checkRender,
+  classifyImageSource,
   collectImageSources,
-  isDataUrl,
   loadCatalog,
   makeSkeleton,
   HARD_CONSISTENCY,
 } from './model.mjs'
 
-/** 本地图片是否存在且位于工作区之内（相对工作区解析） */
-function missingImagesOf(spec, workspace) {
-  return collectImageSources(spec).filter((src) => {
-    if (isDataUrl(src)) return false
-    if (isAbsolute(src)) return true
-    const abs = resolve(workspace.dir, src)
-    return !isInside(workspace.dir, abs) || !existsSync(abs)
-  })
+/** 图片源逐项判定：外链 / 绝对路径 / 越界 / 非 assets 目录 / 缺失 / 非图片类型 */
+function imageProblemsOf(spec, workspace) {
+  return collectImageSources(spec)
+    .map((src) => classifyImageSource(src, workspace.dir))
+    .filter((info) => !info.ok)
 }
 
 /**
@@ -42,6 +38,10 @@ export async function runCheck(opts = {}) {
   })
 
   const warnings = []
+  // catalog 会被 Node 直接 import 执行：必须确认真实位置在工作区内
+  if (existsSync(workspace.catalogDir) && !isInsideReal(workspace.dir, workspace.catalogDir)) {
+    throw new Error(`catalog 指向工作区外：${workspace.catalogDir}`)
+  }
   const loaded = readWorkspaceSpec(workspace, makeSkeleton)
   warnings.push(...loaded.warnings)
   const spec = loaded.spec
@@ -64,11 +64,12 @@ export async function runCheck(opts = {}) {
     warnings.push(`一致性 [${problem.kind}] ${problem.detail}`)
   }
 
-  const missingImages = missingImagesOf(spec, workspace)
-  for (const src of missingImages) {
-    warnings.push(`图片素材缺失或越界：${src}`)
+  const imageProblems = imageProblemsOf(spec, workspace)
+  for (const problem of imageProblems) {
+    warnings.push(`图片素材不可用：${problem.src}（${problem.reason}）`)
   }
   const missingDocs = loaded.missingDocs || []
+  const missingSpec = Boolean(loaded.missingSpec)
 
   const hardConsistency = consistency.problems.filter((problem) => HARD_CONSISTENCY.has(problem.kind))
 
@@ -80,12 +81,14 @@ export async function runCheck(opts = {}) {
     consistency,
     hardConsistency,
     catalogErrors: catalog.errors,
-    missingImages,
+    imageProblems,
     missingDocs,
+    missingSpec,
     warnings,
     ok: render.problems.length === 0
-      && missingImages.length === 0
+      && imageProblems.length === 0
       && missingDocs.length === 0
+      && !missingSpec
       && hardConsistency.length === 0,
   }
 }

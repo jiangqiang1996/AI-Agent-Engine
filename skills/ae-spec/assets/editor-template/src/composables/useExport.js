@@ -22,7 +22,7 @@ const DESIGN_BASE_CSS = [
 
 /** 清掉编辑器专属装饰（选中框、热区、手柄、参考线），只留真实页面内容 */
 function cleanClone(stage) {
-  stage.querySelectorAll('.resize-handle, .hotspot, .el-badge, .el-group-flag, .guide, .marquee').forEach((node) => node.remove())
+  stage.querySelectorAll('.resize-handle, .hotspot, .el-badge, .el-group-flag, .guide, .marquee, .selection-frame, .pin').forEach((node) => node.remove())
   stage.querySelectorAll('.is-selected, .is-primary').forEach((node) => node.classList.remove('is-selected', 'is-primary'))
   stage.querySelectorAll('[contenteditable]').forEach((node) => {
     node.removeAttribute('contenteditable')
@@ -124,19 +124,24 @@ export function useExport({ setStatus, stageRef, page }) {
   }
 
   async function exportSvg() {
+    const target = page.value
+    if (!target) return
+    const name = target.name || 'design'
     const svg = await designSvg()
     if (!svg) return
-    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${page.value.name || 'design'}.svg`)
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`)
     setStatus('已导出 SVG 设计图')
   }
 
   async function exportPng() {
+    const target = page.value
+    if (!target) return
+    // 尺寸与文件名在生成前固定：异步解码期间用户可能已经切了页面
+    const w = Number(target.width) || 1440
+    const h = Number(target.height) || 900
+    const name = target.name || 'design'
     const svg = await designSvg()
     if (!svg) return
-    // 尺寸在生成前固定：异步解码期间用户可能已经切了页面
-    const w = Number(page.value.width) || 1440
-    const h = Number(page.value.height) || 900
-    const name = page.value.name || 'design'
     const img = new Image()
     img.onload = () => {
       const canvas = document.createElement('canvas')

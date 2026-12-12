@@ -17,8 +17,10 @@ export default {
   propSchema: [
   {
     "key": "items",
-    "label": "标签 JSON",
-    "type": "json"
+    "label": "标签",
+    "type": "list",
+    "addLabel": "＋ 添加标签",
+    "item": { "type": "text" }
   },
   {
     "key": "active",

@@ -30,13 +30,16 @@ test('zip：空输入、垃圾数据、重复与不安全条目名', () => {
   assert.equal(safeEntryName('///'), '')
   assert.equal(safeEntryName('a//b/./c/../d'), 'a/b/c/d', '只剔除 . 与 .. 段，不解析相对路径')
   assert.equal(safeEntryName('..\\..\\x.txt'), 'x.txt')
+  assert.equal(safeEntryName('C:/x.txt'), 'x.txt', '盘符段不能带进 zip 条目')
 
-  const names = listZipEntries(createZip([
+  assert.throws(() => createZip([
     { name: 'same.txt', data: '1' },
     { name: 'same.txt', data: '2' },
+  ]), /重复/, '同名条目解包时会互相覆盖，必须在打包层拦下')
+  assert.deepEqual(listZipEntries(createZip([
+    { name: 'same.txt', data: '1' },
     { name: '', data: 'skip' },
-  ]))
-  assert.deepEqual(names, ['same.txt', 'same.txt'], '打包层不去重，由调用方保证唯一')
+  ])), ['same.txt'])
 })
 
 test('zip：UTF-8 文件名、二进制 CRC 与 DOS 时间字段', () => {

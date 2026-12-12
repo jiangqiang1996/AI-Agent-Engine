@@ -22,7 +22,7 @@ dist/prototype-html/
     css/base.css             重置、排版、索引页
     css/prototype.css        页面画布、弹层、全屏
     css/controls.css         组件内控件、热区、提示
-    js/pages.js              页面清单（id / name / file / present / 尺寸）
+    js/pages.js              页面清单（id / name / file / present / 尺寸 / 元素 id）
     js/runtime.js            原型运行时（经典脚本）
     js/main.js               注入 spec-data、挂 adapter、启动运行时
     images/                  工作区 assets/ 的原文件
@@ -46,6 +46,7 @@ dist/prototype-html/
 | 跳到弹窗 / 抽屉 | 目标已在文档中 → 入栈、遮罩、动画 |
 | 返回 / 关闭 | 页内栈与历史优先；否则 `history.back()`，兜底回索引页 |
 | 菜单、按钮、按页面名跳转 | 统一走 `nav()`，不区分文档内外 |
+| 跨文档 hash 深链 | `pages/<id>.html#<元素 id>`：目标文档加载后定位并高亮该元素 |
 
 叠加页标记会内联进每份页面文档，这是静态站点的常规做法；代价只是少量重复 HTML。
 
@@ -93,7 +94,6 @@ dist/prototype-html/
 - 这是高保真**交互原型**，不是生产应用：绝对坐标布局、表单控件是视觉 mock，没有数据层与业务逻辑。
 - 目录组件是导出时的快照：要改组件外观或行为，回编辑器修改后重新导出。
 - 经典脚本换来「双击即开」；工程不引入打包器。
-- 旧工作区需要重新播种编辑器（`editor --force`）才会带上这个导出入口。
 
 ## 入口
 

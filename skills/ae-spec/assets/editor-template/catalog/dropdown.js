@@ -1,4 +1,4 @@
-import { esc, ctrl, colorsOf } from './_helpers.js'
+﻿import { esc, ctrl, colorsOf } from './_helpers.js'
 
 /**
  * 下拉菜单（Element Plus Dropdown）：
@@ -61,7 +61,22 @@ export default {
   },
   propSchema: [
     { key: 'trigger', label: '触发器文字', type: 'text' },
-    { key: 'items', label: '菜单项 JSON', type: 'json', group: '数据' },
+    {
+      key: 'items',
+      label: '菜单项',
+      type: 'list',
+      addLabel: '＋ 添加菜单项',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'label', label: '名称', type: 'text' },
+          { key: 'page', label: '目标页面', type: 'page' },
+          { key: 'divider', label: '分隔线', type: 'boolean' },
+          { key: 'danger', label: '危险色', type: 'boolean' },
+          { key: 'disabled', label: '禁用', type: 'boolean' },
+        ],
+      },
+    },
     { key: 'open', label: '默认展开', type: 'boolean', group: '显示' },
   ],
   render(props, ctx) {

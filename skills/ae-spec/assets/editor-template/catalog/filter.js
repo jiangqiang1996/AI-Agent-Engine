@@ -126,7 +126,22 @@ export default {
     columns: 4,
   },
   propSchema: [
-    { key: 'items', label: '筛选项 JSON', type: 'json' },
+    {
+      key: 'items',
+      label: '筛选项',
+      type: 'list',
+      addLabel: '＋ 添加筛选项',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'label', label: '标签', type: 'text' },
+          { key: 'type', label: '类型', type: 'select', options: ['input', 'select', 'daterange'] },
+          { key: 'placeholder', label: '占位文字', type: 'text' },
+          { key: 'value', label: '默认值', type: 'text' },
+          { key: 'options', label: '选项', type: 'list', item: { type: 'text' } },
+        ],
+      },
+    },
     { key: 'columns', label: '每行列数', type: 'number' },
     { key: 'searchText', label: '搜索按钮', type: 'text' },
     { key: 'resetText', label: '重置按钮', type: 'text' },

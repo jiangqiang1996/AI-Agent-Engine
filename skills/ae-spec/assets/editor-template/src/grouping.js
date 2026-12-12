@@ -9,6 +9,7 @@
  */
 
 import { newId } from './model.js'
+import { normalizePresent } from './constants.js'
 
 /** 当前页面里同组合的全部成员 id（未组合时只有自己） */
 export function groupMemberIds(elements, elementId) {
@@ -70,7 +71,9 @@ export function ungroupSelected(elements, ids) {
  * @returns {object[]} 可直接追加到页面的新元素
  */
 export function cloneElementsWithGroups(elements, options = {}) {
-  const list = Array.isArray(elements) ? elements.filter(Boolean) : []
+  const list = Array.isArray(elements)
+    ? elements.filter((element) => element && typeof element === 'object' && !Array.isArray(element))
+    : []
   const dx = Number(options.dx) || 0
   const dy = Number(options.dy) || 0
   const pageW = Number(options.page && options.page.width) || 0
@@ -112,7 +115,7 @@ export function clonePage(page, options = {}) {
       height: Number(source.height) || 900,
       theme: source.theme === 'dark' ? 'dark' : 'light',
       bg: typeof source.bg === 'string' && source.bg.trim() ? source.bg : 'light',
-      present: source.present || 'page',
+      present: normalizePresent(source.present),
       elements,
     },
     sourcePageId: source.id || '',
@@ -129,6 +132,6 @@ export function pageSnapshot(page) {
     theme: page.theme,
     bg: page.bg,
     present: page.present,
-    elements: page.elements || [],
+    elements: Array.isArray(page.elements) ? page.elements : [],
   }))
 }

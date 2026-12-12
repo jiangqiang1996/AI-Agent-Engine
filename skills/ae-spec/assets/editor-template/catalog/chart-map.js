@@ -1,4 +1,4 @@
-import { esc, fmt, num, ctrl } from './_helpers.js'
+import { esc, fmt, num, ctrl, cssValue } from './_helpers.js'
 import { MAP_OPTIONS, alpha, childMapsOf, mapForRegion, resolveMap } from './_geo.js'
 
 /**
@@ -90,17 +90,13 @@ export function mapDrillContainer(map, options) {
     })
     .join('')
 
-  const parentMap = map.parent ? mapForRegion(map.parent) : null
-  const back = parentMap
-    ? `<template data-map-template="__back" data-map-label="${esc(parentMap.label)}">${mapSvg(parentMap, { ...options, highlight: [], values: {}, embedded, props: options.props })}</template>`
-    : ''
-
-  return `<div class="map-drill" data-map-key="${esc(map.key)}" data-map-parent="${esc(map.parent || '')}" style="position:relative;width:100%;height:100%">` +
+  // 返回按钮只负责撤销一次下钻：初始状态没有可返回的层级，由运行时在入栈后显示
+  return `<div class="map-drill" data-map-key="${esc(map.key)}" style="position:relative;width:100%;height:100%">` +
     `<div class="map-drill-stage" style="width:100%;height:100%">${current}</div>` +
     '<div class="map-drill-bar" style="position:absolute;left:6px;bottom:6px;display:flex;gap:6px;align-items:center;font-size:11px">' +
     `<span class="map-drill-name" style="padding:1px 8px;border-radius:10px;background:${dark ? 'rgba(88,200,255,.18)' : 'rgba(59,110,245,.1)'};color:${dark ? '#bfe3ff' : '#3b6ef5'}">${esc(map.label)}</span>` +
-    `<span class="map-drill-back" data-drill-back="1" ${ctrl('map-back', '返回上级', { act: 'local' })} style="cursor:pointer;padding:1px 8px;border-radius:10px;border:1px solid ${dark ? 'rgba(120,160,220,.4)' : '#d0d7e6'};color:${dark ? '#cbd5e1' : '#374151'}"${map.parent ? '' : ' hidden'}>← 返回</span>` +
-    '</div>' + templates + back + '</div>'
+    `<span class="map-drill-back" data-drill-back="1" ${ctrl('map-back', '返回上级', { act: 'local' })} style="cursor:pointer;padding:1px 8px;border-radius:10px;border:1px solid ${dark ? 'rgba(120,160,220,.4)' : '#d0d7e6'};color:${dark ? '#cbd5e1' : '#374151'}" hidden>← 返回</span>` +
+    '</div>' + templates + '</div>'
 }
 
 export default {
@@ -112,7 +108,7 @@ export default {
   size: { w: 720, h: 560 },
   defaultProps: {
     title: '',
-    map: 'china',
+    map: '中国',
     style: 'area',
     accent: '#3b6ef5',
     colors: [],
@@ -140,8 +136,8 @@ export default {
     const drillKeys = Array.isArray(props.drill) ? props.drill.map(String) : []
     const body = mapDrillContainer(map, {
       theme,
-      accent: props.accent || '#3b6ef5',
-      palette: Array.isArray(props.colors) ? props.colors : [],
+      accent: cssValue(props.accent, '#3b6ef5'),
+      palette: Array.isArray(props.colors) ? props.colors.map((color) => cssValue(color)).filter(Boolean) : [],
       style: props.style === 'single' || props.style === 'heat' ? props.style : 'area',
       showLabels: props.showLabels !== false,
       highlight: Array.isArray(props.highlight) ? props.highlight.map(String) : [],

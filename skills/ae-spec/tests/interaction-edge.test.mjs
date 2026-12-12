@@ -143,6 +143,15 @@ test('接线优先级：显式 > 元素 link > 同名热区 > 页面名 > 通用
   assert.equal(byDefault.controls[0].link, 'back')
 })
 
+test('接线：同名热区优先于页面名模糊匹配', () => {
+  const out = wireControls('<span data-ctrl="button" data-label="用户管理">菜单</span>', PAGES, {
+    hotspots: [{ label: '用户管理', link: { type: 'page', pageId: 'home' } }],
+  })
+  assert.equal(out.controls[0].source, 'hotspot')
+  assert.equal(out.controls[0].link, 'page:home')
+  assert.equal(out.controls[0].goto, '', '热区命中后不再按页面名改写成 data-goto')
+})
+
 test('接线：热区同名但目标冲突时不接线，交给检查提醒', () => {
   const html = '<span data-ctrl="button" data-label="查看">查看</span>'
   const out = wireControls(html, [], {
@@ -160,6 +169,16 @@ test('接线：展开类控件优先展开，不被同名页面改成跳转', ()
   const out = wireControls(html, PAGES)
   assert.equal(out.controls[0].goto, '')
   assert.equal(out.controls[0].wired, true)
+})
+
+test('接线：toggle 控件只按 group 匹配页面名；下钻算已接线，裸 toggle 不算', () => {
+  const drilled = wireControls('<path data-ctrl="map-region" data-label="首页" data-act="toggle" data-drill="china"></path>', PAGES)
+  assert.equal(drilled.controls[0].goto, '')
+  assert.equal(drilled.controls[0].wired, true)
+
+  const bare = wireControls('<span data-ctrl="map-region" data-label="首页" data-act="toggle">x</span>', PAGES)
+  assert.equal(bare.controls[0].goto, '')
+  assert.equal(bare.controls[0].wired, false, '没有 toggle 模式也没有目标，应该被提醒')
 })
 
 test('接线：本地切换 / 本地反馈 / 全屏都算已接线', () => {

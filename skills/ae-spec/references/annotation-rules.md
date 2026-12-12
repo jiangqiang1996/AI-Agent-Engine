@@ -32,13 +32,17 @@
 |---|---|---|---|
 | `id` | string | 是 | 批注唯一 id |
 | `targetId` | string | 是 | 章节 / 页面 / 页面元素 id（全局唯一） |
-| `category` | enum | 是 | `issue` / `suggestion` / `confirm` / `todo` |
-| `severity` | enum | 是 | `blocker` / `major` / `minor` |
-| `status` | enum | 是 | `open` / `resolved` / `wontfix` |
+| `category` | enum | 否（默认 `issue`） | `issue` / `suggestion` / `confirm` / `todo` |
+| `severity` | enum | 否（默认 `minor`） | `blocker` / `major` / `minor` |
+| `status` | enum | 否（默认 `open`） | `open` / `resolved` / `wontfix` |
 | `author` | string | 否 | 批注作者 |
 | `createdAt` | string(date-time) | 否 | 创建时间（ISO 8601） |
 | `text` | string | 是 | 批注正文 |
 | `replies` | array | 否 | 回复串，元素为 `{id,author,createdAt,text}` |
+
+`npm run check` 校验：`id` 必填且唯一，`category` / `severity` / `status` 只能是上表枚举值，`replies` 必须是数组；
+每条回复必须是对象，带唯一的非空 `id` 与非空 `text`，`author` / `createdAt` 若存在必须是字符串。
+读取时 `resolveAnnotation` 会给缺失字段补默认值（`issue` / `minor` / `open`），但不会把非法值悄悄改成合法值。
 
 ## 锚点语义
 

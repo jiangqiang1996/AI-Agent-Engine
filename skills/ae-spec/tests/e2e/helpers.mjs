@@ -90,11 +90,14 @@ export function killProcessTree(child, timeoutMs = 4000) {
       return
     }
     let settled = false
+    let timer = null
     const done = () => {
       if (settled) return
       settled = true
+      if (timer) clearTimeout(timer)
       resolvePromise()
     }
+    timer = setTimeout(done, timeoutMs)
     child.once('exit', done)
     try {
       if (process.platform === 'win32') {
@@ -107,7 +110,6 @@ export function killProcessTree(child, timeoutMs = 4000) {
     } catch {
       /* 忽略 */
     }
-    setTimeout(done, timeoutMs)
   })
 }
 
@@ -196,7 +198,7 @@ export async function launchBrowser({ executablePath, port } = {}) {
       await clickPoint(x, y)
     },
     async close() {
-      session.close()
+      await session.close()
       await killProcessTree(child)
       // 浏览器配置目录很大，交给脱离进程删除，避免阻塞测试
       scheduleDirCleanup(userDataDir)
@@ -296,12 +298,30 @@ async function connect(wsUrl) {
         ws.send(JSON.stringify({ id: messageId, method, params }))
       })
     },
+    /** 等 WebSocket 真正关闭，避免残留句柄拖住测试进程 */
     close() {
-      try {
-        ws.close()
-      } catch {
-        /* 忽略关闭异常 */
-      }
+      return new Promise((done) => {
+        let settled = false
+        let timer = null
+        const finish = () => {
+          if (settled) return
+          settled = true
+          if (timer) clearTimeout(timer)
+          done()
+        }
+        try {
+          if (ws.readyState === 2 || ws.readyState === 3) {
+            finish()
+            return
+          }
+          ws.addEventListener('close', finish, { once: true })
+          ws.close()
+        } catch {
+          finish()
+          return
+        }
+        timer = setTimeout(finish, 1000)
+      })
     },
   }
 }

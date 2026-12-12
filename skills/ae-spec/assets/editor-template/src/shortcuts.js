@@ -60,6 +60,12 @@ export function allowedWhileEditing(action) {
   return ALLOWED_WHILE_EDITING.has(action)
 }
 
+/** 是否 macOS（navigator.platform 常见值是 MacIntel，不能只比较 'mac'） */
+export function isMacPlatform(platform = '') {
+  const value = String(platform || '').toLowerCase()
+  return value === 'darwin' || value.startsWith('mac')
+}
+
 /**
  * 事件 → 动作。
  * @param {{key?:string,ctrlKey?:boolean,metaKey?:boolean,shiftKey?:boolean,altKey?:boolean,platform?:string}} event
@@ -67,9 +73,8 @@ export function allowedWhileEditing(action) {
  */
 export function resolveShortcut(event = {}) {
   const key = String(event.key || '')
-  const platform = event.platform || ''
-  const mac = platform === 'darwin' || platform === 'mac'
-  const mod = mac ? Boolean(event.metaKey) : Boolean(event.ctrlKey) || (mac && Boolean(event.metaKey))
+  const mac = isMacPlatform(event.platform)
+  const mod = mac ? Boolean(event.metaKey) : Boolean(event.ctrlKey)
   const shift = Boolean(event.shiftKey)
   const alt = Boolean(event.altKey)
   const lower = key.toLowerCase()
@@ -83,8 +88,9 @@ export function resolveShortcut(event = {}) {
       if (lower === 'g') return ACTIONS.UNGROUP
       if (lower === 'c') return ACTIONS.COPY_PAGE
       if (lower === 'v') return ACTIONS.PASTE_PAGE
-      // Figma 习惯：Shift+2 缩放到选中元素（美式键盘上 Shift+2 是 @）
-      if (key === '2' || key === '@') return ACTIONS.ZOOM_SELECTION
+      // Ctrl/⌘ + “+” 在多数键盘上是 Shift+=，不能因为多按 Shift 就失效
+      if (key === '+' || key === '=') return ACTIONS.ZOOM_IN
+      if (key === '_' || key === '-') return ACTIONS.ZOOM_OUT
       return null
     }
     if (lower === 'z') return ACTIONS.UNDO
@@ -103,6 +109,8 @@ export function resolveShortcut(event = {}) {
     return null
   }
 
+  // Figma 习惯：Shift+2 缩放到选中元素（美式键盘上 Shift+2 是 @）
+  if (shift && (key === '2' || key === '@')) return ACTIONS.ZOOM_SELECTION
   if (key === 'Delete' || key === 'Backspace') return ACTIONS.DELETE
   if (key === 'Escape') return ACTIONS.ESCAPE
   if (key === 'Tab') return shift ? ACTIONS.SELECT_PREV : ACTIONS.SELECT_NEXT
@@ -125,13 +133,13 @@ export function nudgeDelta(action, shiftKey) {
 
 /** 当前平台的主修饰键显示名（给按钮 tooltip 用） */
 export function modLabel(platform = '') {
-  return platform === 'darwin' || platform === 'mac' ? '⌘' : 'Ctrl'
+  return isMacPlatform(platform) ? '⌘' : 'Ctrl'
 }
 
 /** 动作 → 展示用快捷键文案（工具栏 tooltip 与帮助面板共用） */
 export function shortcutLabel(action, platform = '') {
   const mod = modLabel(platform)
-  const mac = platform === 'darwin' || platform === 'mac'
+  const mac = isMacPlatform(platform)
   switch (action) {
     case ACTIONS.UNDO: return `${mod}+Z`
     case ACTIONS.REDO: return `${mod}+Shift+Z`
@@ -173,12 +181,16 @@ export const SHORTCUT_HELP = [
   { action: ACTIONS.DELETE, text: '删除选中元素' },
   { action: ACTIONS.SELECT_ALL, text: '选中当前页全部元素' },
   { action: ACTIONS.SELECT_NEXT, text: '按层叠顺序轮换选中' },
+  { action: ACTIONS.SELECT_PREV, text: '反向轮换选中' },
   { action: ACTIONS.GROUP, text: '把选中元素组合成一个整体' },
   { action: ACTIONS.UNGROUP, text: '解散选中元素所在的组合' },
   { action: ACTIONS.COPY_PAGE, text: '复制整个页面' },
   { action: ACTIONS.PASTE_PAGE, text: '把复制的页面粘贴为新页' },
   { action: ACTIONS.NUDGE_LEFT, text: '微调位置（Shift 走 10px）' },
   { action: ACTIONS.SAVE, text: '立即保存到 spec.json' },
+  { action: ACTIONS.ESCAPE, text: '退出当前编辑 / 取消连线 / 取消选择' },
+  { action: ACTIONS.ZOOM_IN, text: '放大画布' },
+  { action: ACTIONS.ZOOM_OUT, text: '缩小画布' },
   { action: ACTIONS.ZOOM_FIT, text: '画布适应窗口' },
   { action: ACTIONS.ZOOM_RESET, text: '缩放到 100%' },
   { action: ACTIONS.ZOOM_SELECTION, text: '缩放到选中元素' },

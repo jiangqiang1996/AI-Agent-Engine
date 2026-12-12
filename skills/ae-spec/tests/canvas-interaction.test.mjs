@@ -54,8 +54,9 @@ test('等距分布：首尾不动、中间均匀、少于 3 个不变', () => {
 })
 
 test('快捷键：Shift+2 缩放到选区，动作与展示文案同源', () => {
-  assert.equal(resolveShortcut({ key: '2', shiftKey: true, ctrlKey: true }), ACTIONS.ZOOM_SELECTION)
-  assert.equal(resolveShortcut({ key: '@', shiftKey: true, ctrlKey: true }), ACTIONS.ZOOM_SELECTION)
+  assert.equal(resolveShortcut({ key: '2', shiftKey: true }), ACTIONS.ZOOM_SELECTION)
+  assert.equal(resolveShortcut({ key: '@', shiftKey: true }), ACTIONS.ZOOM_SELECTION)
+  assert.equal(resolveShortcut({ key: '+', shiftKey: true, ctrlKey: true }), ACTIONS.ZOOM_IN, 'Ctrl+Shift+= 等同 Ctrl++')
   assert.equal(shortcutLabel(ACTIONS.ZOOM_SELECTION, 'win32'), 'Shift+2')
   assert.deepEqual(nudgeDelta(ACTIONS.NUDGE_RIGHT, true), [10, 0])
   assert.deepEqual(nudgeDelta(ACTIONS.NUDGE_UP, false), [0, -1])

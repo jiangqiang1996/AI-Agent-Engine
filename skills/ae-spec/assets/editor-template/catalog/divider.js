@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box } from './_helpers.js'
+import { esc, num, fmt, field, box, cssValue } from './_helpers.js'
 
 export default {
   id: "comp-divider",
@@ -16,5 +16,5 @@ export default {
     "type": "color"
   }
 ],
-  render: function (props) { return box('<div style="width:100%;height:100%;display:flex;align-items:center"><div style="width:100%;border-top:1px solid ' + (props.color || '#dfe3ea') + '"></div></div>', {}) },
+  render: function (props) { return box('<div style="width:100%;height:100%;display:flex;align-items:center"><div style="width:100%;border-top:1px solid ' + cssValue(props.color, '#dfe3ea') + '"></div></div>', {}) },
 }

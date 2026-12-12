@@ -16,8 +16,10 @@ export default {
   propSchema: [
   {
     "key": "items",
-    "label": "路径 JSON",
-    "type": "json"
+    "label": "路径",
+    "type": "list",
+    "addLabel": "＋ 添加路径节点",
+    "item": { "type": "text" }
   }
 ],
   render: function (props, ctx) {

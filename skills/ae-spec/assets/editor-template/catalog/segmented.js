@@ -51,7 +51,19 @@ export default {
     size: 'default',
   },
   propSchema: [
-    { key: 'options', label: '选项 JSON', type: 'json' },
+    {
+      key: 'options',
+      label: '选项',
+      type: 'list',
+      addLabel: '＋ 添加选项',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'label', label: '显示文字', type: 'text' },
+          { key: 'value', label: '值', type: 'text' },
+        ],
+      },
+    },
     { key: 'value', label: '当前值', type: 'text' },
     { key: 'size', label: '尺寸', type: 'select', options: ['small', 'default', 'large'] },
   ],

@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box } from './_helpers.js'
+import { esc, num, fmt, field, box, cssValue } from './_helpers.js'
 
 export default {
   id: "comp-rect",
@@ -32,5 +32,5 @@ export default {
     "type": "number"
   }
 ],
-  render: function (props) { return box('<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;background:' + ((props.style && props.style.bg) || '#eef3ff') + ';border:1px solid #3b6ef5;border-radius:' + num(props.style && props.style.radius, 6) + 'px">' + field('text', props.text) + '</div>', { radius: num(props.style && props.style.radius, 6) }) },
+  render: function (props) { return box('<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;background:' + cssValue(props.style && props.style.bg, '#eef3ff') + ';border:1px solid #3b6ef5;border-radius:' + num(props.style && props.style.radius, 6) + 'px">' + field('text', props.text) + '</div>', { radius: num(props.style && props.style.radius, 6) }) },
 }

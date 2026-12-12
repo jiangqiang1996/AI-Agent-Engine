@@ -47,6 +47,10 @@ function expandAll() {
 }
 
 function onDragStart(event, entry) {
+  if (!entry || !entry.def) {
+    event.preventDefault()
+    return
+  }
   event.dataTransfer.setData(DND_TYPE, entry.id)
   // 同时写 text/plain：部分浏览器只允许读这一种类型
   event.dataTransfer.setData('text/plain', entry.id)
@@ -86,7 +90,7 @@ function submitCreate() {
     <input v-model="keyword" class="catalog-search" type="search" placeholder="搜索组件名 / 分组…" />
 
     <div v-if="errors.length" class="catalog-errors">
-      <div v-for="(err, i) in errors" :key="i">{{ err.file }}：{{ err.error }}</div>
+      <div v-for="(err, i) in errors" :key="i">{{ err.file || err.layer || 'catalog' }}：{{ err.error }}</div>
     </div>
 
     <div class="catalog-list">
@@ -102,8 +106,9 @@ function submitCreate() {
             v-for="entry in group.items"
             :key="entry.id"
             class="catalog-item"
-            draggable="true"
-            :title="`${entry.name || entry.id}\n拖到画布或点击添加到画布中心 · ${entry.id}`"
+            :disabled="!entry.def"
+            :draggable="!!entry.def"
+            :title="entry.def ? `${entry.name || entry.id}\n拖到画布或点击添加到画布中心 · ${entry.id}` : `${entry.id}：模块加载失败，见上方错误`"
             @dragstart="onDragStart($event, entry)"
             @click="emit('add', entry.id)"
           >

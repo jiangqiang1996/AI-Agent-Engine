@@ -122,9 +122,10 @@ test('runPrototypeExport：多页面工程包含索引、每页文档、公共 C
     assert.ok(listHtml.includes('data-page="modal-add"'))
 
     const pagesJs = readFileSync(join(dir, 'assets', 'js', 'pages.js'), 'utf8')
-    assert.ok(pagesJs.includes('window.PROTO_START_PAGE = "home"'))
     assert.ok(pagesJs.includes('"file": "home.html"'))
     assert.ok(pagesJs.includes('"present": "modal"'))
+    const pagesData = JSON.parse(pagesJs.slice(pagesJs.indexOf('['), pagesJs.lastIndexOf(']') + 1))
+    assert.ok(pagesData.find((page) => page.id === 'home').elements.includes('btn-list'), '页面清单带元素 id')
 
     const runtimeJs = readFileSync(join(dir, 'assets', 'js', 'runtime.js'), 'utf8')
     assert.ok(runtimeJs.includes('window.runPrototype = runPrototype'))
@@ -133,6 +134,7 @@ test('runPrototypeExport：多页面工程包含索引、每页文档、公共 C
     const mainJs = readFileSync(join(dir, 'assets', 'js', 'main.js'), 'utf8')
     assert.ok(mainJs.includes("data.id = 'spec-data'"))
     assert.ok(mainJs.includes('window.runPrototype({'))
+    assert.match(mainJs, /navigate: function \(id, hash\)/, '跨文档深链要带 hash')
 
     const indexHtml = readFileSync(join(dir, 'index.html'), 'utf8')
     for (const name of ['首页', '列表', '新增']) assert.ok(indexHtml.includes(name), `索引缺少 ${name}`)
@@ -180,7 +182,7 @@ test('runPrototypeExport：新增表单组件在工程里输出真实原生控�
       JSON.stringify({
         problems: result.render && result.render.problems,
         hard: result.hardConsistency,
-        missingImages: result.missingImages,
+        imageProblems: result.imageProblems,
         missingDocs: result.missingDocs,
       }),
     )

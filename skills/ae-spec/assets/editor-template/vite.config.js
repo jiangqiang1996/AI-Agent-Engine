@@ -10,7 +10,7 @@ import { BUILTIN_CATALOG_DIR } from './lib/locate.mjs'
 import { inlineSpecImages, isSafeCatalogFile, loadCatalog, makeSkeleton, mimeForFile } from './lib/model.mjs'
 import { readWorkspaceSpec, writeWorkspaceSpec } from './lib/docs.mjs'
 import { renderStaticHtml } from './lib/static.mjs'
-import { isInside } from './lib/paths.mjs'
+import { isInside, isInsideReal } from './lib/paths.mjs'
 import { scaffoldComponent } from './lib/scaffold.mjs'
 import { contextFrom } from './tools/context.mjs'
 
@@ -29,13 +29,11 @@ function send(res, status, payload, type = 'application/json; charset=utf-8', ex
   res.end(body)
 }
 
-function safeFile(name) {
-  return typeof name === 'string'
-    && /^[A-Za-z0-9._-]+$/.test(name)
-    && name !== '.'
-    && name !== '..'
-    && !name.includes('/')
-    && !name.includes('\\')
+/** 素材相对路径：允许多级目录与中文 / 空格，但禁止空段、`.` / `..` 与绝对路径 */
+function safeAssetPath(name) {
+  const text = String(name == null ? '' : name).replace(/\\/g, '/')
+  if (!text || text.startsWith('/') || /^[A-Za-z]:/.test(text)) return false
+  return text.split('/').every((part) => part && part !== '.' && part !== '..')
 }
 
 async function readBody(req, limit = 30 * 1024 * 1024) {
@@ -57,16 +55,18 @@ function apiPlugin() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url || '/', 'http://localhost')
-        const path = decodeURIComponent(url.pathname)
+        let path
+        try {
+          path = decodeURIComponent(url.pathname)
+        } catch {
+          send(res, 400, { ok: false, error: '非法 URL 编码' })
+          return
+        }
 
         try {
           if (path === '/api/load') {
-            let payload
-            try {
-              payload = readWorkspaceSpec(workspace, makeSkeleton)
-            } catch (error) {
-              payload = { spec: makeSkeleton(), warnings: [`spec.json 解析失败，已回退空骨架：${error.message}`] }
-            }
+            // 解析失败必须报错：回退空骨架会在下一次自动保存时覆盖坏掉的 spec.json
+            const payload = readWorkspaceSpec(workspace, makeSkeleton)
             send(res, 200, {
               ok: true,
               spec: payload.spec,
@@ -96,6 +96,10 @@ function apiPlugin() {
           }
 
           if (path === '/api/catalog') {
+            if (existsSync(workspace.catalogDir) && !isInsideReal(workspace.dir, workspace.catalogDir)) {
+              send(res, 400, { ok: false, error: 'catalog 指向工作区外' })
+              return
+            }
             const catalog = await loadCatalog({
               builtinDir: BUILTIN_CATALOG_DIR,
               projectDir: workspace.catalogDir,
@@ -127,7 +131,8 @@ function apiPlugin() {
               return
             }
             const target = join(dir, file)
-            if (!isInside(dir, target) || !existsSync(target)) {
+            const inWorkspace = layer === 'builtin' || isInsideReal(workspace.dir, target)
+            if (!isInside(dir, target) || !inWorkspace || !isInsideReal(dir, target) || !existsSync(target)) {
               send(res, 404, { ok: false, error: '目录模块不存在' })
               return
             }
@@ -137,15 +142,27 @@ function apiPlugin() {
 
           if (path === '/api/upload' && req.method === 'POST') {
             const buffer = await readBody(req)
-            const rawName = String(req.headers['x-file-name'] || url.searchParams.get('name') || '')
+            let rawName = String(req.headers['x-file-name'] || url.searchParams.get('name') || '')
+            try {
+              rawName = decodeURIComponent(rawName)
+            } catch {
+              /* 不是编码过的名字就按原样用 */
+            }
             let name = rawName ? basename(rawName) : `asset-${Date.now()}.png`
-            name = name.replace(/[^A-Za-z0-9._-]/g, '-') || `asset-${Date.now()}.png`
+            name = name
+              .replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-')
+              .replace(/^[-.]+|[-.]+$/g, '') || `asset-${Date.now()}.png`
             if (!IMAGE_EXT.has(extname(name).toLowerCase())) {
               send(res, 400, { ok: false, error: '不支持的图片类型' })
               return
             }
             mkdirSync(workspace.assetsDir, { recursive: true })
-            const finalName = `${Date.now().toString(36)}-${name}`
+            // assets/ 可能是指向外部的链接：上传前确认真实位置仍在工作区内
+            if (!isInsideReal(workspace.dir, workspace.assetsDir)) {
+              send(res, 400, { ok: false, error: 'assets 指向工作区外' })
+              return
+            }
+            const finalName = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${name}`
             const target = join(workspace.assetsDir, finalName)
             if (!isInside(workspace.assetsDir, target)) {
               send(res, 400, { ok: false, error: '非法文件路径' })
@@ -163,17 +180,25 @@ function apiPlugin() {
 
           if (path.startsWith('/api/asset/')) {
             const name = path.slice('/api/asset/'.length)
-            const target = join(workspace.assetsDir, name)
-            if (!safeFile(name) || !isInside(workspace.assetsDir, target) || !existsSync(target)) {
+            const target = join(workspace.assetsDir, ...name.replace(/\\/g, '/').split('/'))
+            if (!safeAssetPath(name) || !isInside(workspace.assetsDir, target) || !isInsideReal(workspace.dir, target) || !isInsideReal(workspace.assetsDir, target) || !existsSync(target)) {
               send(res, 404, { ok: false, error: '素材不存在' })
               return
             }
-            send(res, 200, readFileSync(target), mimeForFile(target))
+            send(res, 200, readFileSync(target), mimeForFile(target), {
+              // 素材可能是 SVG 等可被直接打开的文件：禁止脚本与外部资源，且不嗅探成 HTML
+              'X-Content-Type-Options': 'nosniff',
+              'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            })
             return
           }
 
           if (path === '/api/component' && req.method === 'POST') {
             const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+            if (existsSync(workspace.catalogDir) && !isInsideReal(workspace.dir, workspace.catalogDir)) {
+              send(res, 400, { ok: false, error: 'catalog 指向工作区外' })
+              return
+            }
             const result = scaffoldComponent({
               dir: workspace.catalogDir,
               id: String(body.id || ''),
@@ -225,6 +250,10 @@ function apiPlugin() {
               send(res, 400, { ok: false, error: '规格必须是 JSON 对象' })
               return
             }
+            if (existsSync(workspace.catalogDir) && !isInsideReal(workspace.dir, workspace.catalogDir)) {
+              send(res, 400, { ok: false, error: 'catalog 指向工作区外' })
+              return
+            }
             const catalog = await loadCatalog({
               builtinDir: BUILTIN_CATALOG_DIR,
               projectDir: workspace.catalogDir,
@@ -241,7 +270,10 @@ function apiPlugin() {
 
           next()
         } catch (error) {
-          send(res, 500, { ok: false, error: error.message })
+          const payload = { ok: false, error: error.message }
+          // 构建失败时把检查明细一并返回，前端 / 调用方不用再跑一遍 check
+          if (error.checkResult) payload.warnings = (error.checkResult.warnings || []).slice(0, 20)
+          send(res, 500, payload)
         }
       })
     },

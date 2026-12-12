@@ -73,12 +73,47 @@ export function runPrototype(adapter = null) {
     flash(anchor)
   }
 
+  /** 读取 hash：浏览器可能把中文 / 空格编码，解析失败时用原文 */
+  function hashTarget() {
+    const raw = (location.hash || '').replace('#', '')
+    try {
+      return decodeURIComponent(raw)
+    } catch {
+      return raw
+    }
+  }
+
   if (viewDoc) viewDoc.addEventListener('scroll', syncActiveSection, { passive: true })
   window.addEventListener('scroll', syncActiveSection, { passive: true })
 
   const root = document.getElementById('proto')
   if (!root) {
+    // 纯文档规格：没有原型，也要让全屏、批注跳转与 hash 深链可用
+    const fullscreenButton = document.getElementById('btn-fullscreen')
+    if (fullscreenButton) {
+      const syncFullscreenLabel = () => {
+        fullscreenButton.textContent = document.fullscreenElement ? '退出全屏' : '全屏预览'
+      }
+      fullscreenButton.addEventListener('click', () => {
+        try {
+          if (!document.fullscreenElement) document.documentElement.requestFullscreen?.()
+          else document.exitFullscreen?.()
+        } catch {
+          /* 用户拒绝全屏时保持原状 */
+        }
+      })
+      document.addEventListener('fullscreenchange', syncFullscreenLabel)
+    }
+    for (const card of document.querySelectorAll('[data-anno-target]')) {
+      card.addEventListener('click', () => scrollToSection(card.getAttribute('data-anno-target')))
+    }
+    const scrollHash = () => {
+      const hash = hashTarget()
+      if (hash && hash !== 'proto') scrollToSection(hash)
+    }
+    window.addEventListener('hashchange', scrollHash)
     syncActiveSection()
+    scrollHash()
     return
   }
 
@@ -88,7 +123,8 @@ export function runPrototype(adapter = null) {
     pages[page.getAttribute('data-page')] = page
   })
 
-  const tabs = Array.from(root.querySelectorAll('[data-goto]'))
+  // 只有页面页签参与选中态；组件里的 data-goto 按钮不是导航页签
+  const tabs = Array.from(root.querySelectorAll('.proto-tab'))
   const cards = Array.from(document.querySelectorAll('[data-anno-target]'))
   const annos = document.querySelector('.annos')
   const annoCount = document.querySelector('.anno-visible')
@@ -114,7 +150,9 @@ export function runPrototype(adapter = null) {
   const pageByName = {}
   const specPages = (specData && specData.prototype && specData.prototype.pages) || []
   for (const page of specPages) {
-    for (const element of page.elements || []) elementPage[element.id] = page.id
+    for (const element of page.elements || []) {
+      if (element && element.id) elementPage[element.id] = page.id
+    }
     const key = labelKey(page.name || page.id)
     if (key && !pageByName[key]) pageByName[key] = page.id
   }
@@ -147,10 +185,14 @@ export function runPrototype(adapter = null) {
     return ''
   }
 
-  /** 跟随 data-link 取值 */
+  /** 跟随 data-link 取值；返回是否有可执行目标 */
   function followLink(value, transition) {
-    if (value === 'back' || value === 'close') back()
-    else if (value && value.indexOf('page:') === 0) nav(value.slice(5), transition)
+    if (value === 'back' || value === 'close') {
+      back()
+      return true
+    }
+    if (value && value.indexOf('page:') === 0) return nav(value.slice(5), transition)
+    return false
   }
 
   /** 点击目标所在链路上的转场动画（写在元素 / 热区的 data-transition 上） */
@@ -192,6 +234,9 @@ export function runPrototype(adapter = null) {
       if (goto && !goto.contains(overlay)) return { goto: goto.getAttribute('data-goto'), transition: transitionOf(goto) }
       const link = el.closest('[data-link]')
       if (link && !link.contains(overlay)) return { link: link.getAttribute('data-link'), transition: transitionOf(link) }
+      // 透明热区不能吞掉下面控件的本地交互（页签 / 折叠 / 下拉…）
+      const control = el.closest('[data-ctrl]')
+      if (control && !control.contains(overlay)) return { control }
     }
     return null
   }
@@ -324,11 +369,15 @@ export function runPrototype(adapter = null) {
   function nav(id, transition) {
     // 多页面工程里目标页可能是另一份文档：交给 adapter 做真实文件跳转
     if (!pages[id]) {
-      if (adapter && typeof adapter.navigate === 'function') adapter.navigate(id)
-      return
+      if (adapter && typeof adapter.navigate === 'function') {
+        adapter.navigate(id)
+        return true
+      }
+      return false
     }
     if (isOverlay(id)) {
-      stack.push(id)
+      // 同一个弹层重复打开不叠第二层：返回一次就应该回到下层
+      if (stack[stack.length - 1] !== id) stack.push(id)
     } else {
       if (stack[0] !== id) history.push(stack[0])
       stack = [id]
@@ -336,6 +385,7 @@ export function runPrototype(adapter = null) {
     }
     render()
     playTransition(id, transition)
+    return true
   }
 
   function back() {
@@ -537,7 +587,15 @@ export function runPrototype(adapter = null) {
 
   function stepControl(control) {
     const scope = scopeOf(control)
-    const value = scope.querySelector('[data-step-value]')
+    // 一个组件里可能有多个步进器：从控件向上找最近的、带步进值的容器，避免全更新第一个
+    let host = control.parentElement
+    let value = null
+    while (host && host !== scope) {
+      value = host.querySelector('[data-step-value]')
+      if (value) break
+      host = host.parentElement
+    }
+    if (!value) value = scope.querySelector('[data-step-value]')
     if (!value) return
     const delta = Number(control.getAttribute('data-step')) || 0
     let next = (Number(value.textContent) || 0) + delta
@@ -555,14 +613,22 @@ export function runPrototype(adapter = null) {
 
   let hintTimer = null
 
+  /** 控件可读名：优先 data-label，其次可见文字 */
+  function labelOf(control) {
+    return control.getAttribute('data-label')
+      || String(control.textContent || '').replace(/\s+/g, ' ').trim()
+      || control.getAttribute('data-ctrl')
+      || '控件'
+  }
+
   /** 没有目标时的可见反馈：贴在控件上方的小提示，不打断浏览 */
-  function showHint(control) {
-    const label = control.getAttribute('data-label') || String(control.textContent || '').replace(/\s+/g, ' ').trim()
+  function showHint(control, message) {
+    const label = labelOf(control)
     const previous = document.querySelector('.ctrl-hint')
     if (previous) previous.remove()
     const hint = document.createElement('div')
     hint.className = 'ctrl-hint'
-    hint.textContent = label ? '「' + label + '」还没有配置跳转' : '这个控件还没有配置跳转'
+    hint.textContent = message || (label ? '「' + label + '」还没有配置跳转' : '这个控件还没有配置跳转')
     document.body.appendChild(hint)
     const rect = control.getBoundingClientRect()
     const left = Math.max(8, Math.min(window.innerWidth - hint.offsetWidth - 8, rect.left + rect.width / 2 - hint.offsetWidth / 2))
@@ -579,7 +645,7 @@ export function runPrototype(adapter = null) {
     const goto = control.getAttribute('data-goto')
     if (goto) {
       setView('proto')
-      nav(goto, transitionOf(control))
+      if (!nav(goto, transitionOf(control))) showHint(control, `「${labelOf(control)}」的目标页面不存在`)
       return true
     }
     // 地图区域 / 返回与鼠标点击保持同一优先级
@@ -594,18 +660,11 @@ export function runPrototype(adapter = null) {
     }
     const link = control.getAttribute('data-link')
     if (link) {
-      followLink(link, transitionOf(control))
+      if (!followLink(link, transitionOf(control))) showHint(control, `「${labelOf(control)}」的跳转目标不可用`)
       return true
     }
-    // 控件文字与页面名一致时优先跳转（菜单项 / 页签 / 面包屑的默认行为；展开类控件先展开）
-    if (control.getAttribute('data-toggle') !== 'open') {
-      const auto = autoPageId(control)
-      if (auto) {
-        nav(auto, transitionOf(control))
-        return true
-      }
-    }
     const act = control.getAttribute('data-act') || 'nav'
+    // 显式声明的本地动作优先于按页面名猜测：组件说“这是本地切换”，就不能被同名页面带跑
     if (act === 'fullscreen') {
       setFullscreen(!root.classList.contains('proto-fs'), true)
       return true
@@ -624,7 +683,15 @@ export function runPrototype(adapter = null) {
       setTimeout(() => control.classList.remove('ctrl-pulse'), 320)
       return true
     }
+    // 控件文字与页面名一致时优先跳转（菜单项 / 页签 / 面包屑的默认行为；展开类控件先展开）
     const toggle = control.getAttribute('data-toggle')
+    if ((act === 'nav' || (act === 'toggle' && toggle === 'group')) && toggle !== 'open') {
+      const auto = autoPageId(control)
+      if (auto) {
+        nav(auto, transitionOf(control))
+        return true
+      }
+    }
     if (toggle === 'open') {
       toggleOpen(control)
       return true
@@ -656,6 +723,12 @@ export function runPrototype(adapter = null) {
   }
 
   /* ---------------- 地图下钻 ---------------- */
+  /** 每个地图容器自己的下钻栈：记录进入下一层前的 HTML 与标题，支持逐层返回 */
+  function drillStackOf(box) {
+    if (!Array.isArray(box.__drillStack)) box.__drillStack = []
+    return box.__drillStack
+  }
+
   function drillTo(box, key) {
     if (!box || !key) return
     const template = box.querySelector(`template[data-map-template="${key}"]`)
@@ -663,10 +736,10 @@ export function runPrototype(adapter = null) {
     const mapStage = box.querySelector('.map-drill-stage')
     const name = box.querySelector('.map-drill-name')
     if (!mapStage) return
-    if (!box.getAttribute('data-origin-html')) {
-      box.setAttribute('data-origin-html', mapStage.innerHTML)
-      box.setAttribute('data-origin-label', name ? name.textContent : '')
-    }
+    drillStackOf(box).push({
+      html: mapStage.innerHTML,
+      label: name ? name.textContent : '',
+    })
     mapStage.innerHTML = template.innerHTML
     const label = template.getAttribute('data-map-label') || key
     if (name) name.textContent = label
@@ -677,16 +750,14 @@ export function runPrototype(adapter = null) {
 
   function drillBack(box) {
     if (!box) return
-    const origin = box.getAttribute('data-origin-html')
-    if (origin == null) return
+    const stack = drillStackOf(box)
+    const previous = stack.pop()
+    if (!previous) return
     const mapStage = box.querySelector('.map-drill-stage')
-    if (mapStage) mapStage.innerHTML = origin
-    const label = box.getAttribute('data-origin-label')
-    box.removeAttribute('data-origin-html')
-    box.removeAttribute('data-origin-label')
+    if (mapStage) mapStage.innerHTML = previous.html
     const name = box.querySelector('.map-drill-name')
-    if (name) name.textContent = label || box.getAttribute('data-map-key') || ''
-    if (!box.getAttribute('data-map-parent')) {
+    if (name) name.textContent = previous.label
+    if (!stack.length) {
       const backBtn = box.querySelector('.map-drill-back')
       if (backBtn) backBtn.hidden = true
     }
@@ -708,7 +779,7 @@ export function runPrototype(adapter = null) {
     // 热区优先找它下面真正压着的语义跳转；没有才按热区自己的 link 走
     const hotspot = target.closest('.hotspot')
     const below = hotspot ? linkBelowPoint(event, hotspot) : null
-    if (below) {
+    if (below && (below.goto != null || below.link != null)) {
       event.preventDefault()
       if (below.goto != null) {
         setView('proto')
@@ -727,8 +798,15 @@ export function runPrototype(adapter = null) {
       followLink(namedLink, named.getAttribute('data-transition') || '')
       return
     }
+    // 透明热区下面是可本地操作的控件（页签 / 折叠 / 下拉…）时交给控件
+    if (below && below.control) {
+      event.preventDefault()
+      activateControl(below.control)
+      return
+    }
     const goto = target.closest('[data-goto]')
     if (goto) {
+      event.preventDefault()
       setView('proto')
       nav(goto.getAttribute('data-goto'), transitionOf(goto))
       return
@@ -789,6 +867,7 @@ export function runPrototype(adapter = null) {
       // 文档章节里的「对应原型」按钮在 #proto 之外，必须在这里处理
       const goto = target.closest('[data-goto]')
       if (goto && !root.contains(goto)) {
+        event.preventDefault()
         setView('proto')
         nav(goto.getAttribute('data-goto'), transitionOf(goto))
         return
@@ -809,7 +888,7 @@ export function runPrototype(adapter = null) {
   })
 
   function applyHash() {
-    const hash = (location.hash || '').replace('#', '')
+    const hash = hashTarget()
     if (!hash) return
     if (hash === 'proto') {
       setView('proto')
@@ -817,8 +896,12 @@ export function runPrototype(adapter = null) {
     }
     const node = targetNode(hash)
     if (!node) {
-      // 深链指向另一份页面文档时，多页面工程交给 adapter 跳转
-      if (adapter && typeof adapter.navigate === 'function' && specPages.some((page) => page.id === hash)) adapter.navigate(hash)
+      // 深链指向另一份页面文档（或其中的元素）时，多页面工程交给 adapter 跳转
+      if (adapter && typeof adapter.navigate === 'function') {
+        const owner = elementPage[hash]
+        if (owner) adapter.navigate(owner, hash)
+        else if (specPages.some((page) => page.id === hash)) adapter.navigate(hash)
+      }
       return
     }
     const pageId = pageOfTarget(hash)

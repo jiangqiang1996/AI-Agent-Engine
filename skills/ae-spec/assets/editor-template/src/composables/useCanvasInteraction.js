@@ -113,13 +113,16 @@ export function useCanvasInteraction({ zoom, elements, page, selectedIds, onPatc
     const selection = readSelection()
     const list = readList()
     let targets = selection.length ? selectedElements(list, selection) : [el]
-    if (!targets.some((item) => item.id === el.id)) targets = [el]
+    // 锁定元素只在编辑态限制操作：多选拖动时不能顺带把它们挪走
+    targets = targets.filter((item) => item && !item.locked)
+    if (!targets.some((item) => item.id === el.id)) targets = el.locked ? [] : [el]
+    if (!targets.length) return
 
     if (event.altKey && typeof onDuplicateForDrag === 'function') {
       const duplicated = onDuplicateForDrag(targets.map((item) => item.id))
       if (Array.isArray(duplicated) && duplicated.length) {
         const fresh = readList()
-        targets = duplicated.map((id) => fresh.find((item) => item.id === id)).filter(Boolean)
+        targets = duplicated.map((id) => fresh.find((item) => item && item.id === id)).filter(Boolean)
       }
     }
 

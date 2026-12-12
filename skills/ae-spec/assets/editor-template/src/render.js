@@ -51,9 +51,21 @@ export function applyTextStyles(html, textStyles) {
     (match, classAttr, before, key, after) => {
       const css = textStyleCss(styles[key])
       if (!css) return match
-      const rest = `${before}${after}`
-      if (/\sstyle="/.test(rest)) return match
-      return `<span class="${classAttr}"${before}data-prop="${key}" style="${css}"${after}>`
+      // 组件自带行内样式时追加覆盖（同属性后写的生效），不能整段丢弃
+      const mergeInto = (chunk) => String(chunk || '').replace(
+        /\sstyle\s*=\s*("([^"]*)"|'([^']*)')/,
+        (whole, quoted, doubleQuoted, singleQuoted) => {
+          const base = doubleQuoted != null ? doubleQuoted : singleQuoted
+          const quote = doubleQuoted != null ? '"' : "'"
+          return ` style=${quote}${base.replace(/;?\s*$/, ';')}${css}${quote}`
+        },
+      )
+      const nextBefore = mergeInto(before)
+      const nextAfter = mergeInto(after)
+      if (nextBefore === before && nextAfter === after) {
+        return `<span class="${classAttr}"${before}data-prop="${key}" style="${css}"${after}>`
+      }
+      return `<span class="${classAttr}"${nextBefore}data-prop="${key}"${nextAfter}>`
     },
   )
 }

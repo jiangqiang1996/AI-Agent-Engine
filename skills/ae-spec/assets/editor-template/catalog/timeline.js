@@ -5,6 +5,7 @@ export default {
   kind: "component",
   group: "数据展示",
   name: "时间线",
+  itemLayout: "column",
   size: {"w":300,"h":170},
   defaultProps: {
   "items": [

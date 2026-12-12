@@ -77,9 +77,20 @@ export default {
   },
   propSchema: [
     { key: 'title', label: '标题', type: 'text' },
-    { key: 'nodes', label: '节点 JSON', type: 'json', group: '数据' },
+    {
+      key: 'nodes',
+      label: '节点',
+      type: 'tree',
+      addLabel: '＋ 添加节点',
+      nodeFields: [
+        { key: 'label', label: '名称', type: 'text' },
+        { key: 'count', label: '计数', type: 'number' },
+        { key: 'expanded', label: '默认展开', type: 'boolean' },
+        { key: 'checked', label: '勾选', type: 'boolean' },
+      ],
+    },
     { key: 'activeId', label: '选中节点', type: 'text', group: '数据' },
-    { key: 'expanded', label: '展开节点 JSON', type: 'json', group: '数据' },
+    { key: 'expanded', label: '展开节点 ID', type: 'list', item: { type: 'text' }, group: '数据' },
     { key: 'checkable', label: '显示复选框', type: 'boolean', group: '显示' },
   ],
   render(props, ctx) {

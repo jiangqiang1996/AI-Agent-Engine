@@ -29,7 +29,20 @@ export default {
     direction: 'horizontal',
   },
   propSchema: [
-    { key: 'steps', label: '步骤 JSON', type: 'json' },
+    {
+      key: 'steps',
+      label: '步骤',
+      type: 'list',
+      addLabel: '＋ 添加步骤',
+      item: {
+        type: 'object',
+        fields: [
+          { key: 'title', label: '标题', type: 'text' },
+          { key: 'desc', label: '描述', type: 'text' },
+          { key: 'state', label: '状态', type: 'select', options: ['done', 'active', 'pending', 'error'] },
+        ],
+      },
+    },
     { key: 'direction', label: '方向', type: 'select', options: ['horizontal', 'vertical'] },
   ],
   render(props, ctx) {

@@ -598,8 +598,25 @@ button.danger { border-color: #f3c2c2; color: var(--danger); width: 100%; margin
 /* JSON 输入框非法时标红，不写回 */
 .props textarea.invalid { border-color: var(--danger); background: #fff5f5; }
 
-/* 顶部工具栏自定义底色取色器 */
+/* 结构化属性编辑器：列表 / 对象 / 树按行编辑，替代大段 JSON */
+.pf-group { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 10px; }
+.pf-head { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.pf-object { display: flex; flex-direction: column; }
+.pf-object > label { margin-bottom: 6px; }
+.pf-row { display: flex; align-items: flex-start; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; background: #fbfcfe; }
+.pf-row-main { flex: 1 1 auto; min-width: 0; }
+.pf-tools { display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }
+.pf-tools button { padding: 2px 6px; font-size: 11px; white-space: nowrap; }
+.pf-tools button.danger { color: var(--danger); }
+.pf-add { width: 100%; padding: 4px 6px; font-size: 12px; border-style: dashed; }
+.pf-children { margin-left: 14px; padding-left: 8px; border-left: 1px dashed var(--line); }
+.pf-tree-node > .pf-row { margin-bottom: 4px; }
+
+/* 顶部工具栏自定义底色取色器与分辨率输入 */
 .color-pick { width: 36px; padding: 2px; }
+.page-size { display: inline-flex; align-items: center; gap: 2px; }
+.page-size input { width: 58px; padding: 2px 4px; }
+.page-size-x { color: var(--muted); font-size: 12px; }
 
 .canvas-empty {
   display: flex; align-items: center; justify-content: center;

@@ -1,4 +1,4 @@
-import { esc, num, field, box, ctrl } from './_helpers.js'
+import { esc, num, field, box, ctrl, cssValue } from './_helpers.js'
 
 /**
  * 音频播放器占位：波形 + 播放键 + 时间轴 + 音量。
@@ -43,7 +43,7 @@ export default {
   render(props, ctx) {
     const theme = ctx && ctx.theme === 'dark' ? 'dark' : 'light'
     const dark = theme === 'dark'
-    const accent = props.accent || '#3b6ef5'
+    const accent = cssValue(props.accent, '#3b6ef5')
     const progress = Math.max(0, Math.min(100, num(props.progress, 0)))
     const bars = Math.max(8, Math.min(160, num(props.bars, 48)))
     const ink = dark ? '#dbe7f5' : '#1f2430'

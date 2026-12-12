@@ -1,4 +1,4 @@
-import { esc, num, field, box, ctrl } from './_helpers.js'
+import { esc, num, field, box, ctrl, cssValue } from './_helpers.js'
 
 /**
  * 视频监控墙：大屏正中的实时视频占位。
@@ -20,7 +20,7 @@ export default {
   icon: '<svg viewBox="0 0 16 16" width="14" height="14"><rect x="2" y="3.5" width="12" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M6.6 6.4l3.2 1.6-3.2 1.6z" fill="currentColor"/></svg>',
   size: { w: 760, h: 460 },
   defaultProps: {
-    count: 4,
+    count: '4',
     title: '实时监控',
     cameras: [
       { name: '东门入口', status: 'online' },
@@ -44,7 +44,7 @@ export default {
     const count = Number(props.count) || 4
     const layout = LAYOUTS[count] || LAYOUTS[4]
     const cameras = Array.isArray(props.cameras) ? props.cameras : []
-    const accent = props.accent || '#58c8ff'
+    const accent = cssValue(props.accent, '#58c8ff')
     const ink = dark ? '#dbe7f5' : '#1f2430'
     const muted = dark ? '#94a3b8' : '#6b7280'
 

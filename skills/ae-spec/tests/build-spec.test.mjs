@@ -77,12 +77,18 @@ test('目录契约校验与安全文件名', () => {
   assert.equal(validateCatalogDef({ id: 'a', kind: 'chart', name: 'n', render: () => '' }), null)
   assert.match(validateCatalogDef({ kind: 'chart', name: 'n', render: () => '' }), /id/)
   assert.match(validateCatalogDef({ id: 'a', kind: 'widget', name: 'n', render: () => '' }), /kind/)
+  assert.match(validateCatalogDef({ id: 'Bad Id', kind: 'chart', name: 'n', render: () => '' }), /kebab-case/)
+  assert.match(validateCatalogDef({ id: 'a', kind: 'chart', name: 'n', render: () => '', propSchema: [{ key: 'x', type: 'bogus' }] }), /类型不支持/)
+  assert.match(validateCatalogDef({ id: 'a', kind: 'chart', name: 'n', render: () => '', propSchema: [{ type: 'text' }] }), /字符串 key/)
+  assert.match(validateCatalogDef({ id: 'a', kind: 'chart', name: 'n', render: () => '', propSchema: [{ key: 'x', type: 'select' }] }), /options/)
+  assert.match(validateCatalogDef({ id: 'a', kind: 'chart', name: 'n', render: () => '', defaultProps: { x: 1 }, propSchema: [{ key: 'y', type: 'text' }] }), /defaultProps/)
+  assert.equal(validateCatalogDef({ id: 'a', kind: 'chart', name: 'n', render: () => '', defaultProps: { config: { show: true } }, propSchema: [{ key: 'config.show', type: 'boolean' }] }), null)
 })
 
-test('内置目录：102 个条目、14 张图表，且不再包含与 present 冲突的弹窗/抽屉占位', async () => {
+test('内置目录：106 个条目、14 张图表，且不再包含与 present 冲突的弹窗/抽屉占位', async () => {
   const catalog = await loadCatalog({ projectDir: join(tmpdir(), 'no-such-catalog') })
   assert.deepEqual(catalog.errors, [])
-  assert.equal(catalog.entries.size, 102)
+  assert.equal(catalog.entries.size, 106)
   assert.equal([...catalog.entries.values()].filter((entry) => entry.kind === 'chart').length, 14)
   for (const id of ['comp-modal', 'comp-drawer', 'comp-map', 'comp-video']) {
     assert.equal(catalog.entries.has(id), false, `不应再内置 ${id}`)
@@ -123,12 +129,16 @@ test('checkRender：未知部件、越界、悬空跳转、热区越界', async 
   page.elements.push({ id: 'bad', kind: 'catalog', catalogId: 'comp-kpi', x: 0, y: 60, w: 80, h: 40, props: {}, link: { type: 'page', pageId: 'missing' } })
   page.elements.push({
     id: 'hot', kind: 'catalog', catalogId: 'comp-kpi', x: 0, y: 120, w: 80, h: 40, props: {},
-    hotspots: [{ id: 'hs', label: '按钮', x: 60, y: 0, w: 40, h: 30 }],
+    hotspots: [
+      { id: 'hs', label: '按钮', x: 60, y: 0, w: 40, h: 30 },
+      { id: 'hs-bad', label: '坏热区', x: 0, y: 0, w: 10, h: 10, link: { type: 'wat' } },
+    ],
   })
+  page.elements.push({ id: 'bad-link', kind: 'catalog', catalogId: 'comp-kpi', x: 0, y: 180, w: 80, h: 40, props: {}, link: { type: 'page' } })
   const report = checkRender(spec, catalog.entries)
   assert.deepEqual(
     report.problems.map((problem) => problem.kind).sort(),
-    ['dangling-link', 'hotspot-out-of-bounds', 'out-of-bounds', 'unknown-catalog'],
+    ['dangling-link', 'hotspot-out-of-bounds', 'invalid-hotspot-link', 'invalid-link', 'out-of-bounds', 'unknown-catalog'],
   )
 })
 
@@ -392,7 +402,7 @@ test('runCheck：缺失图片与越界图片都阻断', async () => {
     writeWorkspaceSpec(workspace, spec)
     const result = await runCheck({ workspace })
     assert.equal(result.ok, false)
-    assert.deepEqual(result.missingImages, ['assets/missing.png'])
+    assert.deepEqual(result.imageProblems.map((problem) => problem.src), ['assets/missing.png'])
     assert.equal(existsSync(workspace.distDir), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -495,13 +505,16 @@ test('runBuild：非法项目目录模块给出提示但仍可构建（未被引
   }
 })
 
-test('runBuild：spec.json 缺失时用空骨架并提示', async () => {
+test('runBuild：spec.json 缺失时阻断，不写占位产物', async () => {
   const root = makeTmp()
   try {
     const workspace = workspaceDirs(root, WORK)
     const result = await runBuild({ workspace })
-    assert.equal(result.ok, true)
+    assert.equal(result.ok, false)
+    assert.equal(result.missingSpec, true)
+    assert.equal(result.wrote, false)
     assert.ok(result.warnings.some((warning) => warning.includes('未找到')))
+    assert.equal(existsSync(join(workspace.distDir, 'spec.html')), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -512,7 +525,7 @@ test('一致性：重复页面 / 缺失批注锚点也会被 checkConsistency �
   spec.prototype.pages.push(defaultPage({ id: spec.prototype.pages[0].id, name: '重复' }))
   spec.annotations = [{ id: 'a', targetId: 'ghost', category: 'issue', severity: 'blocker', status: 'open', text: 'x' }]
   const kinds = checkConsistency(spec).problems.map((problem) => problem.kind)
-  assert.ok(kinds.includes('duplicate-page'))
+  assert.ok(kinds.includes('duplicate-id'))
   assert.ok(kinds.includes('missing-annotation-target'))
 })
 

@@ -50,13 +50,14 @@
 | `pageIds` | 可选：对应的原型页 id 数组；不写表示独立需求章节 |
 
 - 新增章节：写章节条目 + 新建对应 `.md`；改名只改 `title`，不移动文件。
-- 删除章节：其 `.md` 被清理；**只清理「上一次被引用、本次不再被引用」的文件**，`docs/` 里手写但未登记的 Markdown 不会被误删。
+- 删除章节：其 `.md` 被清理；**只清理「上一次被引用、本次不再被引用」的文件**，`docs/` 里手写但未登记的 Markdown 不会被误删，
+  自动生成的文件名也会避开它们（`notes.md` 已存在时新章节写成 `notes-2.md`），不会覆盖手写内容。
 - 保存时只有内容变化的 Markdown 才会重写，避免整批刷新文件时间戳。
 - 手工编辑 `docs/*.md` 与在编辑器里改等价：下次读取即以文件内容为准。
 
 Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/斜体/行内代码、围栏代码块、引用、分隔线、
 表格、链接、图片、**Mermaid 图**。**不支持原始 HTML**（导出时统一转义）。图片用 `![说明](assets/<图片文件名>)`，
-本地路径在导出时内联为 data URL；绝对路径与越出工作区的路径一律视为缺失。
+只允许工作区 `assets/` 下的相对路径与 `data:image/…`；外链、绝对路径、越出工作区或不受支持的图片类型一律视为不可用。
 
 ### Mermaid 图
 
@@ -104,7 +105,7 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
   "name": "首页",
   "width": 1440,          // 页面分辨率（宽）
   "height": 900,          // 页面分辨率（高）
-  "bg": "light",          // 页面底色：light|dark|blue|navy|slate|green|none 或任意 CSS 颜色
+  "bg": "light",          // 页面底色：light|dark|blue|navy|slate|green|none 或任意 CSS 颜色（渐变可以，url() 不行）
   "theme": "light",       // 兜底主题：未设 bg 或 bg 是渐变时按此推导 'light' | 'dark'
   "present": "page",      // 呈现方式：page | modal | drawer-right | drawer-left
   "elements": [ /* 见下 */ ]
@@ -126,7 +127,7 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
   下一带的 `y` = 上一带元素的最大底边 + 间距（12–16px）。
 - **尺寸按目录条目起算**：`w/h` 不小于条目默认 `size`；内容多时加大宽高或改 `props`，不要靠文字溢出。
 - **左右分栏**：同一带里 `x` 从左到右累加（前一元素 `x + w + 间距`），不要凭感觉给坐标。
-- **整页模板**：`screen-shell` / `screen-crud` 这类占满页面的骨架是**框架**，允许被内容元素叠放；
+- **整页模板**：`screen-shell` / `screen-crud` / `screen-menu-*` 这类占满页面的骨架是**框架**，允许被内容元素叠放；
   内容放进它留出的内容区，不要压住导航与工具栏。
 - **有意叠放**：角标、徽标、悬浮层等确实要叠在一起时，把它们放进**同一个 `groupId`**（组合）。
 - **无文字装饰**（分割线、箭头、纯图形、整页背景图）只做底衬，不参与重叠判定。
@@ -199,7 +200,7 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
   "src": "assets/<文件名>.png", "alt": "Logo", "fit": "cover", "style": { "radius": 8 } }
 ```
 
-- `src` 支持：**工作区相对路径**（`assets/ 目录`）与 `data:` URL。绝对路径、越出工作区的路径视为缺失。
+- `src` 支持：**工作区 `assets/` 下的相对路径**与 `data:image/…` URL。外链、绝对路径、越出工作区、非 `assets/` 目录与不受支持的图片类型都会在检查阶段报错。
 - `fit`：`cover` 或 `contain`；静态导出会把本地图片**内联为 data URL**。
 
 ### 跳转交互（element.link）
@@ -244,8 +245,9 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 | `data-toggle-group` / `data-panel` | 互斥分组名 / 受控面板 id（面板用 `data-ctrl-panel` 标记） |
 | `data-goto` / `data-link` | 显式目标（通常来自组件的 `page` / `link` 属性） |
 
-接线发生在构建期（编辑器预览与 `npm run build` 同一条链），优先级：
+接线发生在构建期（编辑器预览与 `npm run build` 同一条链），**这是给控件接线的优先级**：
 **显式 `data-goto` / `data-link` > 元素自身 `link` > 同名热区的 `link` > 页面名 > 通用动作**。
+运行时点击另有就近规则：指针下最内层的显式交互优先（控件 / 热区 > 元素自身 `link`），都没有目标时才落到页面名匹配或「还没有配置跳转」提示。
 
 - 页面名匹配忽略空白 / 大小写 / 末尾「页」与括号说明；「用户管理」可命中「用户管理页」，
   「新增」同时命中「新增用户」「新增角色」时视为歧义，不跳。
@@ -258,25 +260,38 @@ Markdown 支持：标题、段落、无序/有序列表（含嵌套）、粗体/
 
 ## 检查（checkRender + checkConsistency）
 
-`checkRender` 对全部原型页面逐元素检查：目录元素可渲染且非空、无未知 `catalogId`、图片有 src、
-元素与热区未越出页面分辨率、`link.pageId` 指向的页面存在（`dangling-link`）、
+`checkRender` 对全部原型页面逐元素检查：目录元素可渲染且非空、无未知 `catalogId`、
+元素 `kind` 只能是 `catalog` / `image`（否则 `unknown-kind`）、页面分辨率必须为正数（`invalid-page-size`）、
+元素与热区尺寸必须为正（`invalid-element-size` / `invalid-hotspot-size`）、图片有 src、
+元素与热区未越出页面分辨率、`link` / 热区 `link` 配置完整且 `pageId` 指向的页面存在（`invalid-link` / `invalid-hotspot-link` / `dangling-link`）、
+渲染结果不含脚本、内联事件或外部资源（`unsafe-render`）、
 同页文字元素互不重叠（`element-overlap`，框架 / 无文字装饰 / 同组叠放除外）。
+隐藏元素不渲染、不导出，也不参与这些检查与图片素材校验。
 它同时返回**交互提醒**（`control-without-target`）：控件已能点击、但既没有跳转目标也没有本地切换时提示补齐，不阻断构建。
+控件自带的显式目标如果指向不存在的页面或无法识别的 link，则报 `control-dangling-target`（阻断）。
 
 `checkConsistency` 检查文档 / 原型 / 批注之间的关系：
 
 | 类型 | 说明 | 是否阻断 |
 |---|---|---|
-| `duplicate-section` | 章节 id 重复 | 是 |
-| `duplicate-page` | 页面 id 重复 | 是 |
+| `missing-id` | 章节 / 页面 / 元素缺少 id | 是 |
+| `duplicate-id` | 同一个 id 出现在多个锚点上（含章节与页面撞名） | 是 |
+| `duplicate-section-file` | 两个章节共用同一份正文文件 | 是 |
 | `missing-page` | 章节 `pageIds` 指向不存在的页面 | 是 |
+| `missing-start-page` | `prototype.startPageId` 指向不存在的页面 | 是 |
 | `missing-annotation-target` | 批注 `targetId` 不存在 | 是 |
-| `page-without-rule` | 页面既没有 `comp-rule` 也没有元素批注 | 否（提醒） |
+| `invalid-annotation` | 批注字段非法：缺 id、id 重复、枚举值未知、回复不是数组或回复缺少唯一 id / 正文 | 是 |
+| `invalid-present` | 页面 `present` 不是 `page / modal / drawer-right / drawer-left` 之一 | 是 |
+| `invalid-spec` | `sections` / `annotations` / `prototype.pages` 等顶层结构类型错误 | 是 |
+| `invalid-page-bg` | 页面底色含 `url()` / 脚本 / 声明块逃逸等不安全写法 | 是 |
+| `page-without-rule` | 页面既没有可见的 `comp-rule` 也没有元素批注 | 否（提醒） |
+| `duplicate-page-name` | 页面名按接线规则归一化后重复，按名接线会产生歧义 | 否（提醒） |
 | `doc-visual-overlap` | 已关联原型的章节重复描述视觉细节 | 否（提醒） |
 
 `npm run check` 与 `npm run build` 都先跑这套检查；**有阻断项时 build 不写任何产物**。
-除一致性外，`check` 还会在「文档正文文件缺失」或「图片缺失 / 越界」时阻断：
-`docs/*.md` 是唯一真源，文件丢失不能静默当成空章节。
+除一致性外，`check` 还会在「文档正文文件缺失」「图片缺失 / 越界」或「`spec.json` 不存在」时阻断：
+`docs/*.md` 是唯一真源，文件丢失不能静默当成空章节；没有目录也不能拿空骨架当交付。
+编辑器仍可用空骨架打开一个还没有 `spec.json` 的工作区，并在首次保存时创建目录。
 
 ## id 与锚点
 

@@ -447,6 +447,14 @@ test('selection：整组是否被完整选中', () => {
   assert.equal(selection.isWholeGroupSelected(list, []), false)
 })
 
+test('selection：Esc 从组合子元素回到整组，其余情况取消选择', () => {
+  const list = groupSample()
+  assert.deepEqual(selection.escapeSelection(list, ['btn-1']).sort(), ['btn-1', 'btn-2'], '深选成员回到整组')
+  assert.deepEqual(selection.escapeSelection(list, ['btn-1', 'btn-2']), [], '整组再按 Esc 取消选择')
+  assert.deepEqual(selection.escapeSelection(list, ['free']), [], '未组合元素直接取消')
+  assert.deepEqual(selection.escapeSelection(list, []), [])
+})
+
 /* ----------------------------- 几何 ----------------------------- */
 
 test('geometry：8 向手柄缩放', () => {
@@ -542,6 +550,15 @@ test('snapping：超出阈值不吸附，页面中心可吸附', () => {
   const center = snapping.snapBounds({ x: 470, y: 20, w: 50, h: 50 }, targets, 6)
   assert.equal(center.dx, 5)
   assert.equal(center.guides[0].kind, 'page')
+})
+
+test('snapping：隐藏元素不产生吸附参考线', () => {
+  const targets = snapping.collectSnapTargets([
+    { id: 'hidden', x: 300, y: 300, w: 100, h: 50, hidden: true },
+    { id: 'shown', x: 120, y: 10, w: 60, h: 30 },
+  ], [], { width: 400, height: 300 })
+  assert.equal(targets.x.some((item) => item.pos === 300), false)
+  assert.equal(targets.x.some((item) => item.pos === 120), true)
 })
 
 test('snapping：被排除的元素不参与吸附', () => {

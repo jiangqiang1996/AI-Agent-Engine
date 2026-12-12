@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { loadCatalog, validateCatalogDef, wireControls } from '../assets/editor-template/lib/model.mjs'
+import { setByPath } from '../assets/editor-template/src/model.js'
 
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CATALOG_DIR = join(SKILL_DIR, 'assets', 'editor-template', 'catalog')
@@ -70,6 +71,34 @@ test('图表图例不与标题叠字：有标题时图例下移，条目多时�
   assert.ok(Math.min(...ys) >= 0, '换行后不得出现负坐标')
 })
 
+test('样式辅助：值不能逃出 style 声明或触发外部请求', async () => {
+  const { styleString } = await import(pathToFileURL(join(CATALOG_DIR, '_helpers.js')).href)
+  const css = styleString({
+    bg: 'red" onmouseover="alert(1)',
+    color: 'blue; background:url(x)',
+    border: '1px solid #000;position:fixed',
+  })
+  assert.ok(!css.includes('"'), '引号会逃出 style 属性')
+  assert.ok(!css.includes('url('), '不能带外部请求')
+  assert.ok(!css.includes(';position'), '不能额外插入声明')
+  assert.equal(styleString({ weight: 'bold' }), 'font-weight:bold;')
+  assert.equal(styleString({ weight: 'bold;color:red' }), '')
+  assert.equal(styleString({ align: 'center' }), 'text-align:center;')
+  assert.equal(styleString({ align: 'center;position:fixed' }), '')
+})
+
+test('组合模板：data-prop 与本地控件 id 都带命名空间', async () => {
+  const { compose } = await import(pathToFileURL(join(CATALOG_DIR, '_helpers.js')).href)
+  const child = {
+    render: () => '<span class="cfield" data-prop="label">x</span><div data-ctrl="tab" data-toggle-group="tabs" data-panel="p1"></div><div data-ctrl-panel="p1"></div>',
+  }
+  const html = compose(child, {}, {}, 'left')
+  assert.match(html, /data-prop="left\.label"/)
+  assert.match(html, /data-toggle-group="left-tabs"/)
+  assert.match(html, /data-panel="left-p1"/)
+  assert.match(html, /data-ctrl-panel="left-p1"/)
+})
+
 test('图表组件把图例放在标题下方（避免标题与图例重叠）', async () => {
   const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-legend') })
   const cases = [
@@ -132,6 +161,72 @@ test('后台外壳：菜单项带 page 时输出 data-goto，没有目标页则�
   assert.match(html, /data-goto="page-user"/)
   assert.match(html, /data-goto="page-role"/)
   assert.equal((html.match(/data-goto=/g) || []).length, 2, '只有带 page 的菜单项才声明跳转')
+})
+
+test('菜单布局模板是多个目录条目的组合，字段命名空间写回模板 props', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-menu') })
+  const ctx = { width: 1440, height: 900, theme: 'light' }
+  // 每个模板至少由这些子条目组合而成（data-prop 前缀 == 子条目命名空间）
+  const expected = {
+    'screen-menu-sidebar': ['sidenav', 'topbar', 'breadcrumb', 'tabs'],
+    'screen-menu-top': ['topbar', 'tabs', 'breadcrumb'],
+    'screen-menu-hybrid': ['topbar', 'sidenav', 'breadcrumb', 'tabs'],
+    'screen-menu-rail': ['topbar', 'sidenav', 'submenu', 'breadcrumb'],
+  }
+  for (const [id, prefixes] of Object.entries(expected)) {
+    const entry = catalog.entries.get(id)
+    assert.ok(entry, `缺少 ${id}`)
+    const html = entry.render(JSON.parse(JSON.stringify(entry.defaultProps)), ctx)
+    for (const prefix of prefixes) {
+      assert.ok(html.includes(`data-prop="${prefix}.`), `${id} 没有组合 ${prefix} 子条目`)
+    }
+    // 组合不是截图：子条目的语义控件原样保留
+    assert.match(html, /data-ctrl="menu"/, `${id} 组合后丢了菜单控件语义`)
+  }
+
+  // 就地改字写到模板自己的 props，再渲染时子条目显示新文字
+  const entry = catalog.entries.get('screen-menu-sidebar')
+  const props = JSON.parse(JSON.stringify(entry.defaultProps))
+  const before = entry.render(props, ctx)
+  assert.ok(before.includes('data-prop="sidenav.items.0.label">工作台<'))
+  setByPath(props, 'sidenav.items.0.label', '改过的菜单')
+  const after = entry.render(props, ctx)
+  assert.ok(after.includes('data-prop="sidenav.items.0.label">改过的菜单<'), '编辑应写回模板 props 并传给子条目')
+  assert.ok(!after.includes('data-prop="sidenav.items.0.label">工作台<'), '旧文字不应残留')
+})
+
+test('组合模板声明 parts：部件都在目录里，且都在自己的命名空间下渲染', async () => {
+  const catalog = await loadCatalog({ projectDir: join(SKILL_DIR, 'no-such-project-catalog-parts') })
+  const ctx = { width: 1440, height: 900, theme: 'light' }
+  const controlPairs = (html) => new Set([...String(html).matchAll(/data-ctrl="([^"]+)" data-label="([^"]*)"/g)].map((m) => `${m[1]}|${m[2]}`))
+  let templates = 0
+  for (const entry of catalog.entries.values()) {
+    const pairs = Object.entries(entry.parts || {})
+    if (!pairs.length) continue
+    templates += 1
+    const props = JSON.parse(JSON.stringify(entry.defaultProps))
+    const html = entry.render(props, ctx)
+    const rendered = controlPairs(html)
+    for (const [prefix, id] of pairs) {
+      const child = catalog.entries.get(id)
+      assert.ok(child, `${entry.id} 声明的部件 ${id} 不在目录里`)
+      const childHtml = child.render(JSON.parse(JSON.stringify(props[prefix] || {})), ctx)
+      const childControls = [...controlPairs(childHtml)]
+      if (childControls.length) {
+        assert.ok(childControls.some((pair) => rendered.has(pair)), `${entry.id} 没有真正组合 ${prefix}（${id}）的控件`)
+      } else {
+        assert.ok(html.includes(`data-prop="${prefix}.`), `${entry.id} 没有真正组合 ${prefix}（${id}）`)
+      }
+    }
+  }
+  assert.ok(templates >= 4, `应有至少 4 个组合模板，实际 ${templates}`)
+
+  // 页面模板按定义就是复杂组件：必须由多个目录条目组合，不能自己画一整页
+  const pageTemplates = [...catalog.entries.values()].filter((entry) => entry.group === '页面模板')
+  assert.ok(pageTemplates.length >= 6, `页面模板数量不足：${pageTemplates.length}`)
+  for (const entry of pageTemplates) {
+    assert.ok(Object.keys(entry.parts || {}).length >= 2, `${entry.id} 页面模板必须由多个目录条目组合而成`)
+  }
 })
 
 test('菜单 / 按钮组件都声明 data-ctrl：可点击处无遗漏，控件都有标签', async () => {
@@ -204,7 +299,7 @@ test('每个目录条目都有完整的元数据与可用的 propSchema', async 
     for (const field of entry.propSchema) {
       assert.ok(field.key, `${entry.id} 有 propSchema 项缺少 key`)
       assert.ok(
-        ['text', 'number', 'color', 'select', 'boolean', 'json'].includes(field.type),
+        ['text', 'number', 'color', 'select', 'boolean', 'json', 'list', 'object', 'tree', 'page'].includes(field.type),
         `${entry.id}.${field.key} 的 type 非法：${field.type}`,
       )
       if (field.type === 'select') {

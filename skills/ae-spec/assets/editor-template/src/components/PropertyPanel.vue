@@ -5,10 +5,11 @@
  * 快捷操作与顶部按钮、右键菜单、键盘快捷键走同一套动作名，各处入口永远等价。
  * 多选时只展示与集合相关的操作（对齐、组合、复制、删除），避免误改单个元素的属性。
  */
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { getByPath } from '../model.js'
 import { LINK_TRANSITIONS } from '../constants.js'
 import { ACTIONS, shortcutLabel } from '../shortcuts.js'
+import PropField from './PropField.vue'
 
 const props = defineProps({
   element: { type: Object, default: null },
@@ -25,7 +26,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
-  'prop-change', 'key-change', 'image-change', 'link-change', 'connect-start',
+  'prop-path-change', 'key-change', 'image-change', 'link-change', 'connect-start',
   'hotspot-add', 'hotspot-from-items', 'hotspot-change', 'hotspot-remove',
   'geometry-change', 'delete', 'select-prop', 'distribute',
   'copy', 'cut', 'paste', 'duplicate', 'group', 'ungroup', 'align', 'reorder', 'undo', 'redo',
@@ -33,51 +34,25 @@ const emit = defineEmits([
 ])
 
 const schema = computed(() => props.def?.propSchema || [])
+/** 相邻同组字段共用一个分组标题：只加标题，不改变字段顺序 */
+const schemaGroups = computed(() => {
+  const groups = []
+  for (const field of schema.value) {
+    const name = String(field.group || '')
+    const last = groups[groups.length - 1]
+    if (!last || last.name !== name) groups.push({ name, fields: [field] })
+    else last.fields.push(field)
+  }
+  return groups
+})
 const propsObj = computed(() => props.element?.props || {})
 const isImage = computed(() => props.element?.kind === 'image')
 /** 多选时只显示集合级操作 */
 const multi = computed(() => props.selectionCount > 1)
 
-/** JSON 文本框草稿：编辑中不回写，失焦才提交，非法 JSON 标红 */
-const jsonDrafts = ref({})
-const jsonErrors = ref({})
-
-watch(
-  () => props.element?.id,
-  () => {
-    jsonDrafts.value = {}
-    jsonErrors.value = {}
-  },
-)
-
-function jsonText(field) {
-  if (jsonDrafts.value[field.key] != null) return jsonDrafts.value[field.key]
-  const value = getByPath(propsObj.value, field.key)
-  return JSON.stringify(value == null ? {} : value, null, 2)
-}
-
-function onJsonInput(field, text) {
-  jsonDrafts.value = { ...jsonDrafts.value, [field.key]: text }
-  try {
-    JSON.parse(text)
-    jsonErrors.value = { ...jsonErrors.value, [field.key]: false }
-  } catch {
-    jsonErrors.value = { ...jsonErrors.value, [field.key]: true }
-  }
-}
-
-function onJsonBlur(field) {
-  const text = jsonDrafts.value[field.key]
-  if (text == null) return
-  try {
-    JSON.parse(text)
-  } catch {
-    return
-  }
-  emit('prop-change', field, text)
-  const next = { ...jsonDrafts.value }
-  delete next[field.key]
-  jsonDrafts.value = next
+/** 结构化编辑器改动：携带绝对点路径与最终值，直接写回元素 props */
+function onPathChange(path, value) {
+  emit('prop-path-change', path, value)
 }
 
 /** 就地编辑过的文字可在面板里改内容 */
@@ -95,7 +70,8 @@ const allFields = computed(() => props.fields || [])
 const textStyle = computed(() => {
   const key = props.selectedProp
   if (!key || !props.element) return {}
-  return (props.element.textStyles && props.element.textStyles[key]) || {}
+  const value = props.element.textStyles && props.element.textStyles[key]
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 })
 
 const textColor = computed(() => (/^#[0-9a-fA-F]{6}$/.test(textStyle.value.color || '') ? textStyle.value.color : '#1f2430'))
@@ -111,7 +87,9 @@ function resetTextStyle() {
 }
 
 const link = computed(() => props.element?.link || null)
-const hotspots = computed(() => props.element?.hotspots || [])
+// 畸形热区不能让整个属性面板崩掉：占位成空对象，编辑时按索引写回
+const hotspots = computed(() => (Array.isArray(props.element?.hotspots) ? props.element.hotspots : [])
+  .map((hotspot) => (hotspot && typeof hotspot === 'object' && !Array.isArray(hotspot) ? hotspot : {})))
 
 const items = computed(() => (Array.isArray(propsObj.value.items) ? propsObj.value.items : []))
 const canAutoHotspots = computed(() => items.value.length > 0)
@@ -289,47 +267,19 @@ function tip(action) {
           </label>
         </template>
 
-        <!-- 目录部件属性 -->
+        <!-- 目录部件属性：标量用原生控件，结构化数据用表单逐项编辑 -->
         <template v-else>
-          <template v-for="field in schema" :key="field.key">
-            <label v-if="field.type === 'boolean'">
-              {{ field.label || field.key }}
-              <input
-                type="checkbox"
-                :checked="Boolean(getByPath(propsObj, field.key))"
-                @change="emit('prop-change', field, $event.target.checked)"
-              />
-            </label>
-
-            <label v-else-if="field.type === 'select'">
-              {{ field.label || field.key }}
-              <select
-                :value="getByPath(propsObj, field.key) == null ? '' : String(getByPath(propsObj, field.key))"
-                @change="emit('prop-change', field, $event.target.value)"
-              >
-                <option v-for="opt in field.options || []" :key="opt" :value="opt">{{ opt }}</option>
-              </select>
-            </label>
-
-            <label v-else-if="field.type === 'json'">
-              {{ field.label || field.key }}
-              <textarea
-                :class="{ invalid: jsonErrors[field.key] }"
-                rows="5"
-                :value="jsonText(field)"
-                @input="onJsonInput(field, $event.target.value)"
-                @blur="onJsonBlur(field)"
-              />
-            </label>
-
-            <label v-else>
-              {{ field.label || field.key }}
-              <input
-                :type="field.type === 'number' ? 'number' : field.type === 'color' ? 'color' : 'text'"
-                :value="getByPath(propsObj, field.key) == null ? '' : String(getByPath(propsObj, field.key))"
-                @input="emit('prop-change', field, $event.target.value)"
-              />
-            </label>
+          <template v-for="group in schemaGroups" :key="group.name || '_default'">
+            <div v-if="group.name" class="props-section">属性 · {{ group.name }}</div>
+            <PropField
+              v-for="field in group.fields"
+              :key="field.key"
+              :schema="field"
+              :value="getByPath(propsObj, field.key)"
+              :path="field.key"
+              :pages="pages"
+              @change="onPathChange"
+            />
           </template>
         </template>
 
@@ -388,10 +338,18 @@ function tip(action) {
             <select
               v-if="hs.link && hs.link.type === 'page'"
               :value="hs.link.pageId || ''"
-              @change="emit('hotspot-change', index, { link: { type: 'page', pageId: $event.target.value } })"
+              @change="emit('hotspot-change', index, { link: { ...hs.link, pageId: $event.target.value } })"
             >
               <option value="">选择页面…</option>
               <option v-for="p in pages" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+            </select>
+            <select
+              v-if="hs.link && hs.link.type === 'page'"
+              :value="hs.link.transition || ''"
+              title="转场动画"
+              @change="emit('hotspot-change', index, { link: { ...hs.link, transition: $event.target.value || undefined } })"
+            >
+              <option v-for="(label, key) in LINK_TRANSITIONS" :key="key" :value="key">{{ label }}</option>
             </select>
             <button class="danger" @click="emit('hotspot-remove', index)">✕ 删除</button>
           </div>

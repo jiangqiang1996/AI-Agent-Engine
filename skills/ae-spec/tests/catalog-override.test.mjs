@@ -64,6 +64,29 @@ test('目录文件筛选：只收 .js 普通文件，跳过 _ 前缀 / . 前缀 
   }
 })
 
+test('组合模板的 parts 指向不存在的条目时记录错误', async () => {
+  const root = makeTmp()
+  try {
+    const projectDir = join(root, 'catalog')
+    mkdirSync(projectDir, { recursive: true })
+    writeFileSync(join(projectDir, 'template.js'), [
+      'export default {',
+      "  id: 'screen-x',",
+      "  kind: 'component',",
+      "  name: '模板',",
+      "  parts: { menu: 'comp-nope' },",
+      "  render() { return '<div>x</div>' },",
+      '}',
+      '',
+    ].join('\n'))
+    const catalog = await loadCatalog({ projectDir })
+    assert.ok(catalog.errors.some((item) => item.file === 'template.js' && /parts\.menu/.test(item.error)))
+    assert.ok(catalog.entries.has('screen-x'), '条目本身仍可用，只是组合声明有错')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('一个模块可导出多个定义；同 id 后者胜出，非法定义只记录自己', async () => {
   const root = makeTmp()
   try {
@@ -141,6 +164,25 @@ test('目录与工作区绑定：同一组件的本期覆盖只在自己的工�
     const catalogB = await loadCatalog({ projectDir: b.catalogDir })
     assert.equal(catalogA.entries.get('comp-kpi').layer, 'project')
     assert.equal(catalogB.entries.get('comp-kpi').layer, 'builtin', '另一个工作区不受影响')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('同一层重复 id：记录错误并保留先加载的条目', async () => {
+  const root = makeTmp()
+  try {
+    const workspace = workspaceDirs(root, { slug: 'spec', date: '20260101', name: 'req-dup' })
+    mkdirSync(workspace.catalogDir, { recursive: true })
+    writeFileSync(join(workspace.catalogDir, 'a.js'), "export default { id: 'comp-dup', kind: 'component', name: 'A', render() { return 'A' } }\n")
+    writeFileSync(join(workspace.catalogDir, 'b.js'), "export default { id: 'comp-dup', kind: 'component', name: 'B', render() { return 'B' } }\n")
+    writeFileSync(join(workspace.catalogDir, 'c.js'), "export default { id: 'comp-cycle-a', kind: 'component', name: 'CA', parts: { b: 'comp-cycle-b' }, render() { return 'CA' } }\n")
+    writeFileSync(join(workspace.catalogDir, 'd.js'), "export default { id: 'comp-cycle-b', kind: 'component', name: 'CB', parts: { a: 'comp-cycle-a' }, render() { return 'CB' } }\n")
+
+    const catalog = await loadCatalog({ projectDir: workspace.catalogDir })
+    assert.ok(catalog.errors.some((error) => /目录 id 重复：comp-dup/.test(error.error)))
+    assert.ok(catalog.errors.some((error) => /parts 循环引用/.test(error.error)))
+    assert.equal(catalog.entries.get('comp-dup').name, 'A', '先加载的条目不被同层重复项覆盖')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

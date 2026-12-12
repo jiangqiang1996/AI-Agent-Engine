@@ -8,7 +8,6 @@
  * 检查未通过时不写任何产物：交付目录里不会出现「能被误当成成品」的半成品。
  */
 
-import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { runCheck } from './check.mjs'
@@ -42,8 +41,6 @@ export async function runBuild(opts = {}) {
   const inlined = inlineSpecImages(checked.spec, workspace.dir)
   atomicWriteText(htmlPath, renderStaticHtml(inlined.spec, { catalog: checked.catalog.entries }))
   atomicWriteText(specTocPath, `${JSON.stringify(toManifest(checked.spec), null, 2)}\n`)
-  // 旧结构（dist/docs 副本）不再产出；构建一次就把 dist 收敛到唯一形态
-  rmSync(join(workspace.distDir, 'docs'), { recursive: true, force: true })
 
   return {
     ...checked,

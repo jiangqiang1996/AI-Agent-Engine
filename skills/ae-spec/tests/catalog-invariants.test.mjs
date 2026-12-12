@@ -29,10 +29,10 @@ function withoutXmlns(html) {
 
 const EXTERNAL = /https?:\/\/|(?:src|href)\s*=\s*["']\/\/|javascript:|<script\b/i
 
-test('目录条目元数据与 propSchema 全覆盖（102 条）', async () => {
+test('目录条目元数据与 propSchema 全覆盖（106 条）', async () => {
   const catalog = await builtinCatalog()
   assert.deepEqual(catalog.errors, [])
-  assert.equal(catalog.entries.size, 102)
+  assert.equal(catalog.entries.size, 106)
 
   for (const entry of catalog.entries.values()) {
     assert.match(entry.id, /^[a-z0-9]+(-[a-z0-9]+)*$/, `${entry.id} 不是 kebab-case`)
@@ -148,6 +148,64 @@ test('目录条目：interactive 输出真实控件且不外链', async () => {
     }, `${entry.id} interactive 对畸形 props 崩溃`)
   }
   assert.ok(count >= 12, `应至少有 12 个条目提供 interactive，实际 ${count}`)
+})
+
+test('目录条目：任意字符串属性都不能逃出属性 / style 上下文', async () => {
+  const catalog = await builtinCatalog()
+  const payload = '"><img src=x onerror=alert(1)><script>alert(2)</script>'
+  const setByPath = (obj, path, value) => {
+    let cur = obj
+    for (const part of path.slice(0, -1)) cur = cur[part]
+    cur[path[path.length - 1]] = value
+  }
+  const walk = (value, path, visit) => {
+    if (typeof value === 'string') visit(path)
+    else if (Array.isArray(value)) value.forEach((item, index) => walk(item, path.concat(String(index)), visit))
+    else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) walk(item, path.concat(key), visit)
+  }
+  const failures = []
+  for (const entry of catalog.entries.values()) {
+    const ctx = { width: entry.size.w, height: entry.size.h, theme: 'light', elementId: 'el-invariant' }
+    const outputs = [{ name: 'render', run: (props) => entry.render(props, ctx) }]
+    if (typeof entry.interactive === 'function') outputs.push({ name: 'interactive', run: (props) => entry.interactive(props, ctx) })
+    walk(entry.defaultProps || {}, [], (path) => {
+      for (const output of outputs) {
+        const props = JSON.parse(JSON.stringify(entry.defaultProps || {}))
+        setByPath(props, path, payload)
+        let html = ''
+        try {
+          html = output.run(props)
+        } catch (error) {
+          failures.push(`${entry.id}.${path.join('.')} (${output.name}) 崩溃：${error.message}`)
+          continue
+        }
+        if (/<img src=x onerror=| <script>alert\(2\)<\/script>/.test(String(html))) failures.push(`${entry.id}.${path.join('.')} (${output.name})`)
+      }
+    })
+  }
+  assert.deepEqual(failures, [])
+})
+
+test('目录条目：可点处都有 data-ctrl，控件都有 data-label', async () => {
+  const catalog = await builtinCatalog()
+  const TAG = /<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g
+  const issues = []
+  for (const entry of catalog.entries.values()) {
+    const html = entry.render(JSON.parse(JSON.stringify(entry.defaultProps || {})), {
+      width: entry.size.w,
+      height: entry.size.h,
+      theme: 'light',
+      elementId: 'el-invariant',
+    })
+    for (const match of String(html).matchAll(TAG)) {
+      const attrs = match[2]
+      const hasCtrl = /data-ctrl\s*=/.test(attrs)
+      const hasLabel = /data-label\s*=/.test(attrs)
+      if (hasCtrl && !hasLabel) issues.push(`${entry.id}: data-ctrl 缺少 data-label`)
+      if (/cursor\s*:\s*pointer/i.test(attrs) && !hasCtrl) issues.push(`${entry.id}: cursor:pointer 没有 data-ctrl`)
+    }
+  }
+  assert.deepEqual(issues, [])
 })
 
 test('图表条目：真实 SVG 图元与合法 viewBox', async () => {

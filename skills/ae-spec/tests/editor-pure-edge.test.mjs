@@ -205,7 +205,7 @@ test('快捷键：动作唯一，帮助条目都指向真实动作且有文案',
   }
   assert.equal(allowedWhileEditing(ACTIONS.ZOOM_SELECTION), false, '输入时 Shift+2 应留给输入框')
   assert.deepEqual(nudgeDelta('unknown', true), [0, 0])
-  assert.equal(resolveShortcut({ key: '2', shiftKey: true, metaKey: true, platform: 'darwin' }), ACTIONS.ZOOM_SELECTION)
+  assert.equal(resolveShortcut({ key: '2', shiftKey: true, platform: 'darwin' }), ACTIONS.ZOOM_SELECTION)
 })
 
 /* ----------------------------- 组件库分组 ----------------------------- */
@@ -253,7 +253,11 @@ test('渲染：collectFields 去重，图片占位与组件异常都有可见提
   assert.match(elementHtml({ kind: 'catalog', catalogId: 'x', props: {} }, null, {}), /未知目录部件/)
 
   const existing = '<span class="cfield" data-prop="a" style="color:red">1</span>'
-  assert.equal(applyTextStyles(existing, { a: { fs: 20 } }), existing, '已有 style 时不重复追加')
+  assert.equal(
+    applyTextStyles(existing, { a: { fs: 20 } }),
+    '<span class="cfield" data-prop="a" style="color:red;font-size:20px">1</span>',
+    '已有 style 时追加覆盖，而不是整段丢弃',
+  )
 })
 
 test('组合：空页面 / 缺失字段复制时补齐默认值，重复 id 不误组合', () => {

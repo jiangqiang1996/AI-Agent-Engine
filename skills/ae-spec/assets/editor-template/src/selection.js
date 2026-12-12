@@ -10,7 +10,7 @@
  *   - 双击组合内的元素：进入组合，只选中这一个子元素。
  */
 
-import { expandSelectionToGroups } from './grouping.js'
+import { expandSelectionToGroups, groupMemberIds } from './grouping.js'
 
 /** 选中单个元素（含其所在组合的成员） */
 export function selectSingle(elements, id) {
@@ -46,6 +46,19 @@ export function marqueeSelection(elements, rect, isIntersect) {
     .map((el) => el.id)
 }
 
+/**
+ * Esc 的选择回退：深选组合里的单个成员时回到整组，否则清空。
+ * @returns {string[]} 下一组选中 id（空数组表示取消选择）
+ */
+export function escapeSelection(elements, ids) {
+  const picked = Array.isArray(ids) ? ids.filter(Boolean) : []
+  if (picked.length === 1) {
+    const members = groupMemberIds(elements, picked[0])
+    if (members.length > 1) return members
+  }
+  return []
+}
+
 /** 已选元素（保持页面层叠顺序） */
 export function selectedElements(elements, ids) {
   const picked = new Set(Array.isArray(ids) ? ids : [])
@@ -59,7 +72,7 @@ export function isWholeGroupSelected(elements, ids) {
   if (!picked.size) return false
   const groups = new Set()
   for (const el of list) {
-    if (!picked.has(el.id)) continue
+    if (!el || !picked.has(el.id)) continue
     if (!el.groupId) return false
     groups.add(el.groupId)
   }

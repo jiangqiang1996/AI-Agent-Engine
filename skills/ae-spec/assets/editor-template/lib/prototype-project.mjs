@@ -17,15 +17,15 @@
  * 检查未通过时不写任何产物。
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
-import { pageBackground } from '../src/constants.js'
+import { PAGE_PRESENTS, pageBackground } from '../src/constants.js'
 import { runPrototype } from '../src/prototype-runtime.js'
 import { escapeHtml } from '../src/render.js'
 import { runCheck } from './check.mjs'
-import { normalizePresent, prototypePages } from './model.mjs'
-import { atomicWriteText, isInside, todayStamp } from './paths.mjs'
+import { isImageFile, normalizePresent, prototypePages } from './model.mjs'
+import { artifactName, atomicWriteText, avoidWindowsReservedName, isInside, isInsideReal } from './paths.mjs'
 import { BASE_STYLE, CONTROL_STYLE, PROTO_STYLE, renderPageMarkup } from './static.mjs'
 import { createZip } from './zip.mjs'
 
@@ -70,7 +70,10 @@ export function projectPageFileName(id) {
   const safe = String(id == null ? '' : id)
     .replace(/[^A-Za-z0-9._-]+/g, '-')
     .replace(/^[-.]+|[-.]+$/g, '')
-  return `${safe || 'page'}.html`
+    .slice(0, 80)
+    .replace(/[-.]+$/g, '')
+  // Windows 设备名（con / aux / lpt1…）带扩展名也不能做文件
+  return `${avoidWindowsReservedName(safe || 'page', '-page')}.html`
 }
 
 /** 递归列出目录下的文件（相对 root 的正斜杠路径） */
@@ -100,7 +103,7 @@ function projectImagePath(src) {
  * 工程文件模板
  * ------------------------------------------------------------------ */
 
-function pagesScript(pages, startPageId, fileNames) {
+function pagesScript(pages, fileNames) {
   const list = pages.map((page) => ({
     id: page.id,
     name: page.name || page.id,
@@ -108,18 +111,21 @@ function pagesScript(pages, startPageId, fileNames) {
     present: normalizePresent(page.present),
     width: Math.round(Number(page.width) || 1440),
     height: Math.round(Number(page.height) || 900),
+    // 元素 id 让跨文档 hash 深链能定位到具体元素
+    elements: (Array.isArray(page.elements) ? page.elements : [])
+      .filter((element) => element && element.id && !element.hidden)
+      .map((element) => element.id),
   }))
   return [
     '/* 页面清单：运行时导航与 spec-data 都从这里来 */',
     `window.PROTO_PAGES = ${JSON.stringify(list, null, 2)}`,
-    `window.PROTO_START_PAGE = ${JSON.stringify(startPageId)}`,
     '',
   ].join('\n')
 }
 
 function runtimeScript() {
   return [
-    '/* 由 ae-spec 原型运行时生成：与 dist/spec.html 内联的是同一个函数源 */',
+    '/* 由原型运行时生成：与 dist/spec.html 内联的是同一个函数源 */',
     '(function () {',
     runPrototype.toString(),
     '  window.runPrototype = runPrototype',
@@ -141,15 +147,21 @@ function mainScript() {
     "  data.id = 'spec-data'",
     '  data.textContent = JSON.stringify({',
     '    prototype: {',
-    '      pages: pages.map(function (page) { return { id: page.id, name: page.name } }),',
+    '      pages: pages.map(function (page) {',
+    '        return {',
+    '          id: page.id,',
+    '          name: page.name,',
+    '          elements: (page.elements || []).map(function (id) { return { id: id } }),',
+    '        }',
+    '      }),',
     '    },',
     '  })',
     '  document.body.appendChild(data)',
     '',
     '  window.runPrototype({',
-    '    // 目标页在另一份文档：走真实文件跳转',
-    '    navigate: function (id) {',
-    '      if (files[id]) window.location.href = files[id]',
+    '    // 目标页在另一份文档：走真实文件跳转（hash 可定位到具体元素）',
+    '    navigate: function (id, hash) {',
+    "      if (files[id]) window.location.href = files[id] + (hash ? '#' + hash : '')",
     '    },',
     '    // 没有页内历史时退回浏览器历史，再兜底到索引页',
     '    back: function () {',
@@ -193,7 +205,7 @@ function indexDocument(spec, pages, fileNames) {
   const startPage = pages.find((page) => page.id === (spec.prototype && spec.prototype.startPageId)) || pages[0] || null
   const items = pages.map((page) => {
     const present = normalizePresent(page.present)
-    const tag = present === 'page' ? '整页' : present === 'modal' ? '居中弹窗' : present === 'drawer-right' ? '右侧抽屉' : '左侧抽屉'
+    const tag = PAGE_PRESENTS[present] || present
     const size = `${Math.round(Number(page.width) || 1440)}×${Math.round(Number(page.height) || 900)}`
     const mark = startPage && page.id === startPage.id ? ' · 起始页' : ''
     return `      <li><a href="pages/${escapeHtml(fileNames.get(page.id))}">${escapeHtml(page.name || page.id)}</a><span class="mpp-tag">${tag} · ${size}${mark}</span></li>`
@@ -222,15 +234,20 @@ function indexDocument(spec, pages, fileNames) {
   ].join('\n')
 }
 
+/** Markdown 表格单元格：竖线与换行会破坏表格结构 */
+function mdCell(value) {
+  return String(value == null ? '' : value).replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ').trim()
+}
+
 function readmeDocument(spec, pages, fileNames) {
   const meta = spec.meta || {}
   const pageRows = pages
-    .map((page) => `| \`pages/${fileNames.get(page.id)}\` | ${page.name || page.id} | ${normalizePresent(page.present)} |`)
+    .map((page) => `| \`pages/${fileNames.get(page.id)}\` | ${mdCell(page.name || page.id)} | ${normalizePresent(page.present)} |`)
     .join('\n')
   return [
     `# ${meta.title || '原型工程'} · 多页面 HTML 原型`,
     '',
-    '由 ae-spec 导出的静态原型工程：没有构建步骤、没有第三方依赖，双击 HTML 即可打开。',
+    '由需求规格编辑器导出的静态原型工程：没有构建步骤、没有第三方依赖，双击 HTML 即可打开。',
     '每个页面都是独立的完整 HTML，打开即是页面本身（全屏，没有原型查看器工具栏）。',
     '',
     '## 怎么打开',
@@ -247,7 +264,7 @@ function readmeDocument(spec, pages, fileNames) {
     'assets/css/base.css       基础重置、排版、索引页',
     'assets/css/prototype.css  页面画布、弹层、全屏',
     'assets/css/controls.css   组件内控件、热区、提示',
-    'assets/js/pages.js        页面清单（id / 名称 / 文件 / 呈现方式 / 分辨率）',
+    'assets/js/pages.js        页面清单（id / 名称 / 文件 / 呈现方式 / 分辨率 / 元素 id）',
     'assets/js/runtime.js      原型运行时（页签、跳转、弹层、控件交互、地图下钻）',
     'assets/js/main.js         启动入口：注入页面索引、挂多文档 adapter',
     'assets/images/            图片素材',
@@ -273,7 +290,7 @@ function readmeDocument(spec, pages, fileNames) {
     '- 表单、菜单等控件由组件自带的交互渲染提供：有 `interactive` 实现的部件输出真实原生控件（可输入、可选择、可切换），',
     '  其余部件仍是高保真视觉快照。',
     '- 这是交互原型，不是生产应用：绝对坐标布局、没有数据层与业务逻辑。',
-    '- 目录组件是导出时的快照：要改组件外观或行为，请回 ae-spec 编辑器修改后重新导出。',
+    '- 目录组件是导出时的快照：要改组件外观或行为，请回需求规格编辑器修改后重新导出。',
     '',
     '> 页面文档里只内联当前页与叠加页；运行时会把跳到其它整页的点击转成真实文件跳转。',
     '',
@@ -296,16 +313,17 @@ export function buildPrototypeProject(options = {}) {
   const pages = prototypePages(spec)
 
   const fileNames = new Map()
+  // 文件名在 Windows / macOS 上大小写不敏感：去重也用同一口径，避免两个页面写同一个文件
   const used = new Set()
   for (const page of pages) {
     const base = projectPageFileName(page.id)
     let name = base
     let n = 2
-    while (used.has(name)) {
+    while (used.has(name.toLowerCase())) {
       name = base.replace(/\.html$/, `-${n}.html`)
       n += 1
     }
-    used.add(name)
+    used.add(name.toLowerCase())
     fileNames.set(page.id, name)
   }
 
@@ -321,7 +339,7 @@ export function buildPrototypeProject(options = {}) {
       if (!String(original).replace(/\\/g, '/').replace(/^\.\//, '').startsWith('assets/')) {
         // 工作区之外一律不读：正常流程已被 check 拦截，这里再做一次防御
         const abs = resolve(workspace.dir, original)
-        if (isInside(workspace.dir, abs) && existsSync(abs)) extraImages.set(target, readFileSync(abs))
+        if (isInside(workspace.dir, abs) && isInsideReal(workspace.dir, abs) && existsSync(abs) && isImageFile(abs)) extraImages.set(target, readFileSync(abs))
       }
     }
   }
@@ -340,7 +358,7 @@ export function buildPrototypeProject(options = {}) {
   for (const page of renderPages) {
     const included = [page, ...overlays.filter((overlay) => overlay.id !== page.id)]
     const markup = included
-      .map((item) => renderPageMarkup(item, noAnnotations, catalog, pageIndex, { interactive: true }))
+      .map((item) => renderPageMarkup(item, noAnnotations, catalog, pageIndex, { interactive: true, allowParentAssets: true }))
       .join('')
     push(`pages/${fileNames.get(page.id)}`, pageDocument({ page, markup }))
   }
@@ -350,13 +368,18 @@ export function buildPrototypeProject(options = {}) {
   push('assets/css/base.css', `${BASE_STYLE.join('\n')}\n${PROJECT_BASE_CSS}\n`)
   push('assets/css/prototype.css', `${PROTO_STYLE.join('\n')}\n${PROJECT_PROTO_CSS}\n`)
   push('assets/css/controls.css', `${CONTROL_STYLE.join('\n')}\n`)
-  push('assets/js/pages.js', pagesScript(pages, startPageId, fileNames))
+  push('assets/js/pages.js', pagesScript(pages, fileNames))
   push('assets/js/runtime.js', runtimeScript())
   push('assets/js/main.js', mainScript())
 
   let images = 0
   if (workspace && workspace.assetsDir && existsSync(workspace.assetsDir)) {
+    if (!isInsideReal(workspace.dir, workspace.assetsDir)) {
+      throw new Error(`素材路径指向工作区外：${workspace.assetsDir}`)
+    }
     for (const rel of walkFiles(workspace.assetsDir)) {
+      // 只复制受支持的图片：assets/ 里误放的其它文件不应进入交付工程
+      if (!isImageFile(rel)) continue
       push(`assets/images/${rel}`, readFileSync(join(workspace.assetsDir, rel)))
       images += 1
     }
@@ -381,27 +404,33 @@ export async function runPrototypeExport(opts = {}) {
   const checked = await runCheck(opts)
   const workspace = checked.workspace
   const projectDir = join(workspace.distDir, PROJECT_DIR_NAME)
-  const stamp = todayStamp()
-  const title = String((checked.spec.meta && checked.spec.meta.title) || workspace.name)
-    .replace(/[\\/:*?"<>|\s]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || workspace.name
-  const zipName = `${title}-原型-${stamp}.zip`
+  const title = artifactName((checked.spec.meta && checked.spec.meta.title) || workspace.name, workspace.name)
+  // 用工作区日期层而不是「今天」：同一份规格无论哪天重新导出，产物名都稳定
+  const zipName = `${title}-原型-${workspace.date}.zip`
 
   if (!checked.ok) {
     return { ...checked, wrote: false, projectDir, zipName, entries: [], zip: null, pages: 0, images: 0 }
   }
 
   const project = buildPrototypeProject({ spec: checked.spec, workspace, catalog: checked.catalog.entries })
-  rmSync(projectDir, { recursive: true, force: true })
-  for (const entry of project.entries) {
-    const full = join(projectDir, ...entry.path.split('/'))
-    if (Buffer.isBuffer(entry.content)) {
-      mkdirSync(dirname(full), { recursive: true })
-      writeFileSync(full, entry.content)
-    } else {
-      atomicWriteText(full, entry.content)
+  // 先写临时目录再整体替换：写一半失败时不会留下可被误用的半成品
+  const stagingDir = `${projectDir}.staging-${process.pid}`
+  rmSync(stagingDir, { recursive: true, force: true })
+  try {
+    for (const entry of project.entries) {
+      const full = join(stagingDir, ...entry.path.split('/'))
+      if (Buffer.isBuffer(entry.content)) {
+        mkdirSync(dirname(full), { recursive: true })
+        writeFileSync(full, entry.content)
+      } else {
+        atomicWriteText(full, entry.content)
+      }
     }
+    rmSync(projectDir, { recursive: true, force: true })
+    renameSync(stagingDir, projectDir)
+  } catch (error) {
+    rmSync(stagingDir, { recursive: true, force: true })
+    throw error
   }
   const zip = createZip(project.entries.map((entry) => ({ name: `${PROJECT_DIR_NAME}/${entry.path}`, data: entry.content })))
 

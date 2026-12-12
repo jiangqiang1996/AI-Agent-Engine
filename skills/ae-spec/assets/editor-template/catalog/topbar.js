@@ -22,8 +22,10 @@ export default {
   },
   {
     "key": "items",
-    "label": "菜单 JSON",
-    "type": "json"
+    "label": "菜单项",
+    "type": "list",
+    "addLabel": "＋ 添加菜单项",
+    "item": { "type": "text" }
   }
 ],
   render: function (props, ctx) {

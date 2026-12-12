@@ -1,4 +1,4 @@
-import { esc, num, fmt, field, box, colorsOf } from './_helpers.js'
+import { esc, num, fmt, field, box, colorsOf, cssValue } from './_helpers.js'
 
 export default {
   id: "comp-text",
@@ -33,7 +33,7 @@ export default {
   render: function (props, ctx) {
     const c = colorsOf(ctx)
     // 显式设了颜色才用，否则跟随页面底色
-    const color = (props.style && props.style.color) || c.body
+    const color = cssValue(props.style && props.style.color, c.body)
     const s = props.style || {}
     return box(
       '<div style="width:100%;font-size:' + num(s.fs, 14) + 'px;line-height:1.6;color:' + color + ';white-space:pre-wrap">' + field('text', props.text) + '</div>',

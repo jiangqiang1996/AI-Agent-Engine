@@ -43,12 +43,12 @@ function dosDateTime(date) {
   return { time, day }
 }
 
-/** 规范化条目名：统一正斜杠、去掉前导斜杠与 `..` 段 */
+/** 规范化条目名：统一正斜杠、去掉前导斜杠、`.` / `..` 段与盘符段 */
 export function safeEntryName(name) {
   const parts = String(name == null ? '' : name)
     .replace(/\\/g, '/')
     .split('/')
-    .filter((part) => part && part !== '.' && part !== '..')
+    .filter((part) => part && part !== '.' && part !== '..' && !/^[A-Za-z]:$/.test(part))
   return parts.join('/')
 }
 
@@ -62,11 +62,14 @@ export function createZip(entries, options = {}) {
   const { time, day } = dosDateTime(options.date)
   const locals = []
   const centrals = []
+  const seen = new Set()
   let offset = 0
 
   for (const entry of entries || []) {
     const name = safeEntryName(entry && entry.name)
     if (!name) continue
+    if (seen.has(name)) throw new Error(`zip 条目重复：${name}`)
+    seen.add(name)
     const data = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(String(entry.data == null ? '' : entry.data), 'utf8')
     const nameBuf = Buffer.from(name, 'utf8')
     const crc = crc32(data)
@@ -138,9 +141,11 @@ export function listZipEntries(buffer) {
       index += 1
       continue
     }
+    if (index + 46 > buffer.length) break
     const nameLen = buffer.readUInt16LE(index + 28)
     const extraLen = buffer.readUInt16LE(index + 30)
     const commentLen = buffer.readUInt16LE(index + 32)
+    if (index + 46 + nameLen + extraLen + commentLen > buffer.length) break
     names.push(buffer.slice(index + 46, index + 46 + nameLen).toString('utf8'))
     index += 46 + nameLen + extraLen + commentLen
   }
